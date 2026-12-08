@@ -1,10 +1,12 @@
-# 수정일시: 2026-12-08 10:46
+# 수정일시: 2026-12-08 16:40
 """브라우저 드라이버 만들기(엣지·크롬).
 
-드라이버 실행 파일(msedgedriver.exe·chromedriver.exe)은 이 순서로 찾는다.
+드라이버 실행 파일(msedgedriver.exe·chromedriver.exe)은 이 순서로 찾는다. 브라우저와 드라이버의 큰 버전이 같아야 한다.
 1. --driver로 준 경로
 2. 실행 파일(timesnap.exe)과 같은 폴더, 그다음 지금 폴더에 있는 같은 이름의 파일
-3. 없으면 셀레늄 매니저가 인터넷에서 받는다(폐쇄망에서는 안 되므로 1·2로 둔다). 브라우저 버전과 드라이버 버전이 맞아야 한다.
+3. 같은 폴더의 drivers/<브라우저>/<큰 버전>/ 가운데 설치된 브라우저 큰 버전의 것(Windows 꾸러미에 여러 버전이 들어 있음).
+   브라우저 버전은 레지스트리, 없으면 설치 폴더 이름으로 읽는다. drivers 폴더는 있는데 맞는 버전이 없으면 오류로 알린다.
+4. 없으면 셀레늄 매니저가 인터넷에서 받는다(폐쇄망에서는 안 되므로 1~3으로 둔다).
 
 로그인 유지(profile): 브라우저 프로필 폴더를 정해 두면 로그인(SSO·MFA) 상태가 녹화와 실행 사이에 남는다.
 같은 프로필을 쓰는 브라우저는 한 번에 하나만 띄울 수 있다.
@@ -15,6 +17,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -22,6 +25,48 @@ from selenium import webdriver
 
 BROWSERS = ("edge", "chrome")
 DRIVER_FILES = {"edge": ("msedgedriver.exe", "msedgedriver"), "chrome": ("chromedriver.exe", "chromedriver")}
+BROWSER_NAMES = {"edge": "엣지", "chrome": "크롬"}
+EDGE_ID = "{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}"
+CHROME_ID = "{8A69D345-D564-463c-AFF1-A69D9E530F96}"
+REGISTRY = {
+    "edge": [("HKEY_CURRENT_USER", r"Software\Microsoft\Edge\BLBeacon", "version"),
+             ("HKEY_LOCAL_MACHINE", rf"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{EDGE_ID}", "pv"),
+             ("HKEY_LOCAL_MACHINE", rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{EDGE_ID}", "pv"),
+             ("HKEY_CURRENT_USER", rf"Software\Microsoft\EdgeUpdate\Clients\{EDGE_ID}", "pv")],
+    "chrome": [("HKEY_CURRENT_USER", r"Software\Google\Chrome\BLBeacon", "version"),
+               ("HKEY_LOCAL_MACHINE", rf"SOFTWARE\WOW6432Node\Google\Update\Clients\{CHROME_ID}", "pv"),
+               ("HKEY_LOCAL_MACHINE", rf"SOFTWARE\Google\Update\Clients\{CHROME_ID}", "pv"),
+               ("HKEY_CURRENT_USER", rf"Software\Google\Update\Clients\{CHROME_ID}", "pv")],
+}
+INSTALL_DIRS = {"edge": ("Microsoft", "Edge", "Application"), "chrome": ("Google", "Chrome", "Application")}
+VERSION = re.compile(r"^\d+\.\d+\.\d+\.\d+$")
+
+
+def browser_version(browser: str) -> str | None:
+    """Windows에 설치된 브라우저 버전(예: 158.0.4370.61). Windows가 아니거나 못 찾으면 None."""
+    if sys.platform != "win32":
+        return None
+    import winreg
+
+    for hive, path, name in REGISTRY[browser]:
+        try:
+            with winreg.OpenKey(getattr(winreg, hive), path) as key:
+                value = str(winreg.QueryValueEx(key, name)[0])
+        except OSError:
+            continue
+        if VERSION.match(value):
+            return value
+    found = []
+    for base in (os.environ.get("PROGRAMFILES(X86)"), os.environ.get("PROGRAMFILES"), os.environ.get("LOCALAPPDATA")):
+        folder = Path(base, *INSTALL_DIRS[browser]) if base else None
+        if folder and folder.is_dir():
+            found += [p.name for p in folder.iterdir() if p.is_dir() and VERSION.match(p.name)]
+    return max(found, key=lambda v: tuple(int(n) for n in v.split(".")), default=None)
+
+
+def _folders() -> list[Path]:
+    exe = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else None
+    return [f for f in (exe, Path.cwd()) if f]
 
 
 def find_driver(browser: str, given: str | None = None) -> str | None:
@@ -29,12 +74,25 @@ def find_driver(browser: str, given: str | None = None) -> str | None:
         if not Path(given).is_file():
             raise FileNotFoundError(f"드라이버 파일이 없음: {given}")
         return given
-    folders = [Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else None, Path.cwd()]
-    for folder in (f for f in folders if f):
+    for folder in _folders():
         for name in DRIVER_FILES[browser]:
             candidate = folder / name
             if candidate.is_file():
                 return str(candidate)
+    for folder in _folders():
+        base = folder / "drivers" / browser
+        if not base.is_dir():
+            continue
+        majors = sorted((p.name for p in base.iterdir() if p.is_dir() and p.name.isdigit()), key=int)
+        version = browser_version(browser)
+        major = version.split(".")[0] if version else (majors[-1] if majors else "")
+        for name in DRIVER_FILES[browser]:
+            candidate = base / major / name
+            if major and candidate.is_file():
+                return str(candidate)
+        installed = f"설치된 {BROWSER_NAMES[browser]} {version}" if version else f"{BROWSER_NAMES[browser]} 버전을 못 읽음"
+        raise FileNotFoundError(f"{installed}. 맞는 드라이버가 {base}에 없음(들어 있는 큰 버전: {', '.join(majors) or '없음'}). "
+                                f"그 큰 버전의 {DRIVER_FILES[browser][0]}를 timesnap.exe 옆에 두거나 '드라이버'(--driver)로 정하세요")
     return None
 
 

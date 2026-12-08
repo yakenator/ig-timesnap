@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 14:15
+# 수정일시: 2026-12-08 16:45
 """명령줄과 실행 흐름. 화면(gui.py)도 실행은 여기 execute를 쓴다.
 
   timesnap                         화면(녹화·편집·실행)
@@ -228,6 +228,7 @@ def execute(args, log=print, on_runner=None, live: "scenario.Scenario | None" = 
         log(f"[오류] 브라우저를 띄우지 못함: {type(exc).__name__}: {exc}")
         log("       브라우저 버전에 맞는 드라이버를 지정하거나 실행 파일 옆에 두세요. 같은 프로필 브라우저가 열려 있으면 닫으세요")
         return Outcome(2)
+    log(f"브라우저 버전 {web.capabilities.get('browserVersion', '?')}  드라이버 {driver_used}")
     runner = Runner(web, args.base_url or url, out_dir, capture_mode, args.timeout, log=log, excel_path=excel)
     if on_runner:
         on_runner(runner)
@@ -267,7 +268,17 @@ def _gui(path: str | None) -> int:
     return gui.main(path)
 
 
+def _utf8_when_redirected() -> None:
+    """Windows에서 출력을 파일·파이프로 돌리면 기본 인코딩(cp949·cp1252)에 없는 글자로 멈추지 않게 UTF-8로 쓴다."""
+    if sys.platform != "win32":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_when_redirected()
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or (len(argv) == 1 and argv[0].lower().endswith((".side", ".json"))):
         return _gui(argv[0] if argv else None)        # 더블클릭, 파일 끌어다 놓기
