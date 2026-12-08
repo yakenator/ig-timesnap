@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 16:45
+# 수정일시: 2026-12-08 16:32
 """Windows 꾸러미에 넣을 드라이버를 받는다(파이썬 표준 라이브러리만 씀, 인터넷 필요).
 
   python packaging/fetch_drivers.py <꾸러미 폴더>/drivers [--majors 6]

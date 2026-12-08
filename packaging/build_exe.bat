@@ -1,12 +1,14 @@
 @echo off
 chcp 65001 >nul
-rem 수정일시: 2026-12-08 16:50
+rem 수정일시: 2026-12-08 16:32
 rem Windows에서 옮기기용 꾸러미 dist\timesnap-<버전>-windows.zip을 만든다. 인터넷이 되는 Windows PC(파이썬 3.10 이상)에서 돌린다.
 rem GitHub Actions(.github/workflows/windows.yml)도 이 파일로 만든다.
 rem 꾸러미 = timesnap.exe + drivers\(엣지·크롬 드라이버, 안정판부터 6개 큰 버전) + samples\ + README.md·COMMANDS.md.
 rem 폐쇄망 PC에서는 압축을 풀고 timesnap.exe를 더블클릭하면 된다(파이썬·드라이버를 따로 둘 필요 없음).
 rem --hide-console hide-early: 더블클릭하면 검은 창 없이 화면만 뜨고, cmd에서 실행하면 명령줄 출력이 그대로 보인다.
 setlocal
+rem 파이썬 출력은 UTF-8로(영문 Windows 기본 cp1252에는 한글이 없어 멈춤)
+set PYTHONUTF8=1
 cd /d "%~dp0.."
 python -m venv .venv-build || exit /b 1
 .venv-build\Scripts\python -m pip install --upgrade pip || exit /b 1
