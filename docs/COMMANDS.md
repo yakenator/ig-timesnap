@@ -134,7 +134,7 @@ timesnap run 쿼리.side --setup 준비 --each 테이블 --tables tables.txt --e
 | 프레임 안 동작 | 그 앞에 selectFrame(필요하면 `relative=top`부터) |
 | 새 창 | 연 클릭에 opensWindow(표에 `↗winN`), 그다음 selectWindow `handle=${winN}` |
 | 창 닫기 | close(페이지가 스스로 닫은 창이면 빼고), selectWindow(돌아간 창) |
-| 화면의 주소 이동·뒤로·앞으로·새로고침 | open(적은 그대로, 상대 주소면 시작 주소 기준)·goBack·goForward·refresh |
+| 화면의 주소 이동·뒤로·앞으로·새로고침 | open(적은 그대로. www.a.com·localhost:8765처럼 http:// 없이 적으면 http://를 붙인 주소, /로 시작하면 시작 주소 기준)·goBack·goForward·refresh |
 | 브라우저 주소창 입력·뒤로·앞으로·새로고침 | 같음. 단 클릭·Enter 뒤 3초 안의 페이지 이동은 그 동작 때문으로 보고 넣지 않음 |
 | 캡처 고르기: 요소 | 마우스를 올린 요소에 파란 테두리, ↑ 상위 요소 ↓ 하위 요소, 누르면 capture |
 | 캡처 고르기: 여러 요소 | 누를 때마다 더하거나 뺌(빨간 테두리), Enter 또는 '고르기 끝'이면 capture `표현 & 표현` |

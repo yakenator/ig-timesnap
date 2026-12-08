@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 10:46
+# 수정일시: 2026-12-08 12:24
 """화면: 녹화·편집·실행(tkinter).
 
 - 파일: 시나리오(.json) 새로·열기·저장, 셀레늄 IDE .side 가져오기(준비·테이블마다 테스트를 고름).
@@ -37,7 +37,14 @@ TABS = (("setup", "준비(한 번)"), ("each", "테이블마다(${table})"))
 COLUMNS = (("no", "번호", 46), ("command", "명령", 150), ("target", "대상", 360), ("value", "값", 260), ("comment", "설명", 150))
 POLL_MS = 100
 NONE = "(없음)"
-SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+HOST = re.compile(r"^(localhost|[^/?#]*[.:][^/?#]*)([/?#]|$)", re.I)
+
+
+def _with_scheme(text: str) -> str:
+    """브라우저 주소 칸처럼 http:// 없이 적은 주소(www.a.com, localhost:8765)에 http://를 붙인다."""
+    if not text or "://" in text or text.lower().startswith(("about:", "data:")):
+        return text
+    return "http://" + text
 
 
 def _one_line(text: str) -> str:
@@ -327,9 +334,11 @@ class App:
         return [c for key, _ in TABS for c in self.steps[key]]
 
     def _absolute(self, text: str) -> str:
-        if SCHEME.match(text):
+        if "://" in text or text.lower().startswith(("about:", "data:")):
             return text
-        base = self.url_var.get().strip()
+        if not text.startswith((".", "/")) and HOST.match(text):
+            return _with_scheme(text)
+        base = _with_scheme(self.url_var.get().strip())
         if not base:
             raise ValueError(f"상대 주소 {text}인데 시작 주소가 없음")
         return urljoin(base.rstrip("/") + "/", text.lstrip("/"))
@@ -579,7 +588,7 @@ class App:
             timeout = float(self.timeout_var.get())
         except ValueError:
             timeout = 10.0
-        return Scenario(name=self.name_var.get().strip() or "새 시나리오", url=self.url_var.get().strip(),
+        return Scenario(name=self.name_var.get().strip() or "새 시나리오", url=_with_scheme(self.url_var.get().strip()),
                         setup=list(self.steps["setup"]), each=list(self.steps["each"]),
                         settings={"tables": self.tables_text.get("1.0", "end-1c"), "excel": self.excel_var.get().strip(),
                                   "browser": self.browser_var.get(), "driver": self.driver_var.get().strip(),
@@ -637,11 +646,9 @@ class App:
         if self.recorder is not None:
             self._close_browser()
             return
-        try:
-            url = self._absolute(self.url_var.get().strip()) if self.url_var.get().strip() else ""
-        except ValueError as exc:
-            messagebox.showerror("브라우저", str(exc), parent=self.root)
-            return
+        url = _with_scheme(self.url_var.get().strip())
+        if url != self.url_var.get().strip():
+            self.url_var.set(url)
         browser, driver_path = self.browser_var.get(), self.driver_var.get().strip() or None
         profile = self._profile()
         token = object()
@@ -653,11 +660,21 @@ class App:
         def work() -> None:
             recorder = Recorder.launch(browser, driver_path, profile,
                                        listener=lambda kind, data=None: self._post("rec", token, kind, data))
-            recorder.window_count = max(used, default=0)
-            recorder.start()
+            try:
+                recorder.window_count = max(used, default=0)
+                recorder.start()
+            except Exception:
+                recorder.stop()
+                raise
+            opened = url
             if url:
-                recorder.navigate(url, record=False)
-            self._post("call", lambda: self._browser_opened(recorder, token, url))
+                try:
+                    recorder.navigate(url, record=False)
+                except Exception as exc:
+                    opened = ""
+                    first = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+                    self._post("log", f"[오류] 시작 주소로 가지 못함({url}): {first}. 주소를 고쳐 '이동'을 누르세요")
+            self._post("call", lambda: self._browser_opened(recorder, token, opened))
 
         def failed() -> None:
             self.opening = False
@@ -674,7 +691,7 @@ class App:
         self.recorder = recorder
         self.log(f"브라우저 열림({recorder.driver_used}). '녹화 시작'을 누르고 브라우저에서 동작하세요")
         if url and not any(c.enabled and c.name == "open" for c in self.steps["setup"]):
-            self.steps["setup"].insert(0, Command("open", self.url_var.get().strip()))
+            self.steps["setup"].insert(0, Command("open", url))
             self._refresh("setup", 0)
             self._changed()
             self.log("준비 첫 단계에 시작 주소 open을 넣음")
@@ -722,7 +739,8 @@ class App:
         except ValueError as exc:
             messagebox.showerror("이동", str(exc), parent=self.root)
             return
-        self._rec(lambda r: r.navigate(url, target=text))
+        target = url if url == _with_scheme(text) else text        # http://를 붙였으면 붙인 주소를 단계에 남김
+        self._rec(lambda r: r.navigate(url, target=target))
 
     def pick(self, mode: str) -> None:
         self._rec(lambda r: r.pick(mode))
@@ -777,7 +795,7 @@ class App:
             timeout = float(self.timeout_var.get())
         except ValueError:
             timeout = 10.0
-        base = self.url_var.get().strip()
+        base = _with_scheme(self.url_var.get().strip())
         log = lambda text: self._post("log", text)
         log(f"고른 단계 {len(commands)}개 시험{' (${table} = ' + tables[0] + ')' if tables else ''}")
 
@@ -836,7 +854,7 @@ class App:
                                   suite=None, test=None, setup=None, each=None, browser=self.browser_var.get(),
                                   driver=self.driver_var.get().strip() or None,
                                   profile="default" if self.profile_var.get() else None, headless=False, window=None,
-                                  base_url=None, capture=None, timeout=timeout,
+                                  base_url=_with_scheme(self.url_var.get().strip()) or None, capture=None, timeout=timeout,
                                   out=str(self.path.parent / f"timesnap_{safe}_{stamp}"), password=password)
         log = lambda text: self._post("log", text)
 
