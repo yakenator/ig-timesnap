@@ -9,3 +9,4 @@ timesnap_*/
 # 로컬 시험(저장소에 올리지 않음)
 tests/
 .DS_Store
+src/timesnap/_build.py

@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 16:32
+# 수정일시: 2026-12-08 16:55
 """명령줄과 실행 흐름. 화면(gui.py)도 실행은 여기 execute를 쓴다.
 
   timesnap                         화면(녹화·편집·실행)
@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from timesnap import __version__, report, scenario, side
+from timesnap import VERSION_LABEL, report, scenario, side
 from timesnap.capture import parse_snap
 from timesnap.runner import CAPTURE_MODES, FAIL, PASS, SKIP, STOP, Runner, TestResult, overall
 
@@ -56,7 +56,7 @@ class Outcome:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="timesnap", description="웹 화면 절차를 녹화·실행하며 부분 캡처를 엑셀에 저장",
                                      epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--version", action="version", version=f"ig-timesnap {__version__}")
+    parser.add_argument("--version", action="version", version=f"ig-timesnap {VERSION_LABEL}")
     sub = parser.add_subparsers(dest="action", required=True)
     gui = sub.add_parser("gui", help="화면(녹화·편집·실행)")
     gui.add_argument("file", nargs="?", help="열 시나리오(.json) 또는 .side")
@@ -218,9 +218,9 @@ def execute(args, log=print, on_runner=None, live: "scenario.Scenario | None" = 
     if excel is not None:
         _check_writable(excel)
     if item_mode:
-        log(f"ig-timesnap {__version__}  {name}  테이블 {len(tables) or '없음'}  브라우저 {args.browser}  캡처 {capture_mode}")
+        log(f"ig-timesnap {VERSION_LABEL}  {name}  테이블 {len(tables) or '없음'}  브라우저 {args.browser}  캡처 {capture_mode}")
     else:
-        log(f"ig-timesnap {__version__}  {name}  테스트 {len(tests)}개  브라우저 {args.browser}  캡처 {capture_mode}")
+        log(f"ig-timesnap {VERSION_LABEL}  {name}  테스트 {len(tests)}개  브라우저 {args.browser}  캡처 {capture_mode}")
     profile = drivers.default_profile(args.browser) if args.profile == "default" else args.profile
     try:
         web, driver_used = drivers.create(args.browser, args.driver, args.headless, args.window, profile)

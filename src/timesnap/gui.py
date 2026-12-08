@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 16:15
+# 수정일시: 2026-12-08 16:55
 """화면: 녹화·편집·실행(tkinter).
 
 - 파일: 시나리오(.json) 새로·열기·저장, 셀레늄 IDE .side 가져오기(준비·테이블마다 테스트를 고름).
@@ -28,7 +28,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from urllib.parse import urljoin
 
-from timesnap import __version__, cli, scenario, side
+from timesnap import VERSION_LABEL, cli, scenario, side
 from timesnap.recorder import Recorder
 from timesnap.runner import ALL_COMMANDS, Runner
 from timesnap.scenario import Scenario
@@ -312,7 +312,7 @@ class App:
     def _title(self) -> None:
         name = self.name_var.get() or "새 시나리오"
         where = f"  ({self.path})" if self.path else ""
-        self.root.title(f"ig-timesnap {__version__} - {name}{' *' if self.dirty else ''}{where}")
+        self.root.title(f"ig-timesnap {VERSION_LABEL} - {name}{' *' if self.dirty else ''}{where}")
 
     def _controls(self) -> None:
         alive = self.recorder is not None

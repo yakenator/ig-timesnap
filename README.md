@@ -1,6 +1,6 @@
 # ig-timesnap
 
-수정일시: 2026-12-08 16:32
+수정일시: 2026-12-08 17:00
 
 웹 화면 절차를 화면에서 녹화·편집하고, 실행하면서 부분 캡처를 엑셀에 붙여 저장한다. 같은 절차를 테이블 목록만큼 되풀이해
 증적 엑셀에 테이블마다 한 줄(칸은 excelText 글·capture 캡처를 열 이름으로, 예: 테이블명 · 삭제 전 · 삭제 명령 · 삭제 후)을 만든다. 셀레늄 IDE로 녹화한 `.side`도 가져오거나 바로 실행한다.
@@ -82,8 +82,11 @@ timesnap list 업무.side                                                  # .si
 
 | 방법 | 받는 곳 |
 |---|---|
-| GitHub Actions '윈도우 꾸러미'(main의 소스·빌드 파일이 바뀌면 돌고, Actions 화면 Run workflow로도 돌림) | 그 실행 기록 아래 Artifacts의 `timesnap-windows`(GitHub 로그인 필요) |
-| 인터넷이 되는 Windows PC(파이썬 3.10 이상)에서 `packaging\build_exe.bat` | `dist\timesnap-<버전>-windows.zip` |
+| GitHub Actions '윈도우 꾸러미'(main의 소스·빌드 파일이 바뀌면 돌고, Actions 화면 Run workflow로도 돌림) | 그 실행 기록 아래 Artifacts의 `timesnap-<버전>-windows-<빌드 일시>`(GitHub 로그인 필요) |
+| 인터넷이 되는 Windows PC(파이썬 3.10 이상)에서 `packaging\build_exe.bat` | `dist\timesnap-<버전>-windows-<빌드 일시>.zip` |
+
+빌드 일시(한국 시각, 예: `20261208_1700`)는 꾸러미 이름에 붙고, 창 제목과 `timesnap --version`에는
+`ig-timesnap 0.1.0 (빌드 2026-12-08 17:00)`처럼 나온다. 실행 파일 이름은 늘 `timesnap.exe`다.
 
 | 꾸러미 안 | 내용 |
 |---|---|
@@ -106,7 +109,7 @@ PYTHON=/opt/homebrew/bin/python3.12 packaging/build_mac.sh   # 파이썬을 지�
 | 만들어지는 것 | 내용 |
 |---|---|
 | `dist/timesnap` | 실행 파일 하나 |
-| `dist/timesnap-<버전>-macos-<CPU>.zip` | 옮기기용 압축(실행 권한 유지) |
+| `dist/timesnap-<버전>-macos-<CPU>-<빌드 일시>.zip` | 옮기기용 압축(실행 권한 유지) |
 
 - 빌드한 맥의 CPU에서만 돈다(arm64 = M 칩, x86_64 = 인텔). 인텔 맥용은 인텔 맥에서 빌드한다.
 - 서명하지 않은 파일이라 다른 맥으로 내려받아 옮기면 막힐 수 있다. 그때는 실행 파일과 드라이버 모두
@@ -145,6 +148,6 @@ python -m venv .venv
 | `src/timesnap/capture.py` | 캡처 문법과 캡처(크롬·엣지는 CDP로 화면 밖까지) |
 | `src/timesnap/report.py` | 실행 기록 엑셀, 증적 엑셀 |
 | `src/timesnap/driver.py` | 브라우저·드라이버(설치된 브라우저 버전에 맞는 드라이버 고르기) |
-| `packaging/` | 빌드: `build_exe.bat`(Windows 꾸러미), `fetch_drivers.py`(드라이버 받기), `build_mac.sh` |
+| `packaging/` | 빌드: `build_exe.bat`(Windows 꾸러미), `fetch_drivers.py`(드라이버 받기), `build_info.py`(빌드 일시), `build_mac.sh` |
 | `.github/workflows/windows.yml` | GitHub Actions에서 Windows 꾸러미 만들고 확인 |
 | `src/timesnap/cli.py` | 명령줄, 실행 흐름(테이블 반복) |

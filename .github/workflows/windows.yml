@@ -1,6 +1,6 @@
-# 수정일시: 2026-12-08 16:32
+# 수정일시: 2026-12-08 17:00
 # Windows 꾸러미(timesnap.exe + 엣지·크롬 드라이버 + 예제)를 Windows에서 만들고, 화면이 뜨는지와 엣지·크롬으로 예제가
-# 도는지 확인한 뒤 실행 기록에 'timesnap-windows'로 올린다. main의 소스·빌드 파일이 바뀌면 돌고, Actions 화면에서 직접
+# 도는지 확인한 뒤 실행 기록에 꾸러미 이름(timesnap-<버전>-windows-<빌드 일시>)으로 올린다. main의 소스·빌드 파일이 바뀌면 돌고, Actions 화면에서 직접
 # 돌릴 수도 있다(Run workflow).
 name: 윈도우 꾸러미
 
@@ -36,12 +36,15 @@ jobs:
             echo "::error title=꾸러미 만들기 실패(끝 코드 $code)::$tail"
             exit $code
           }
+          $name = (Get-ChildItem dist -Directory -Filter "timesnap-*-windows-*" | Select-Object -First 1).Name
+          "PKG_NAME=$name" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: 꾸러미 확인(화면이 뜨는지, 엣지·크롬으로 예제 실행)
         shell: pwsh
         run: |
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-          $pkg = (Get-ChildItem dist -Directory -Filter "timesnap-*-windows" | Select-Object -First 1).FullName
-          $exe = Join-Path $pkg "timesnap.exe"
+          $exe = Join-Path "dist\$env:PKG_NAME" "timesnap.exe"
+          $ver = (& $exe --version 2>&1 | Out-String).Trim()
+          echo "::notice::$ver"
           $gui = Start-Process $exe -PassThru
           Start-Sleep -Seconds 20
           $gui.Refresh()
@@ -63,5 +66,5 @@ jobs:
           if ($failed) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
-          name: timesnap-windows
-          path: dist/timesnap-*-windows/
+          name: ${{ env.PKG_NAME }}
+          path: dist/${{ env.PKG_NAME }}/
