@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 14:03
+# 수정일시: 2026-12-08 14:15
 """화면: 녹화·편집·실행(tkinter).
 
 - 파일: 시나리오(.json) 새로·열기·저장, 셀레늄 IDE .side 가져오기(준비·테이블마다 테스트를 고름).
@@ -156,6 +156,7 @@ class App:
             self.rec_buttons.append(button)
         ttk.Separator(line, orient="vertical").pack(side="left", fill="y", padx=10)
         ttk.Button(line, text="시간지연 넣기", command=self.add_pause).pack(side="left", padx=(0, 2))
+        ttk.Button(line, text="엑셀 글 넣기", command=self.add_excel_text).pack(side="left", padx=(0, 2))
         ttk.Button(line, text="엑셀 저장 넣기", command=self.add_save_excel).pack(side="left")
         ttk.Label(root, textvariable=self.pick_var, foreground="#1565c0", padding=(12, 0)).pack(fill="x")
 
@@ -228,7 +229,7 @@ class App:
         self.tables_text.pack(fill="both", expand=True, pady=(4, 0))
         self.tables_text.bind("<<Modified>>", self._tables_modified)
 
-        excel = ttk.LabelFrame(right, text="증적 엑셀(테이블마다 한 줄: 테이블명·캡처, 있으면 아래에 더함)", padding=(6, 4))
+        excel = ttk.LabelFrame(right, text="증적 엑셀(엑셀 저장마다 한 줄: 엑셀 글·캡처를 열 이름 칸에, 있으면 아래에 더함)", padding=(6, 4))
         excel.pack(fill="x", pady=(6, 0))
         ttk.Entry(excel, textvariable=self.excel_var).pack(side="left", fill="x", expand=True)
         ttk.Button(excel, text="찾기", command=self.pick_excel).pack(side="left", padx=(4, 0))
@@ -455,9 +456,19 @@ class App:
         self._insert(Command("pause", "", str(ms), comment=f"{seconds:g}초 기다림"))
         self.log(f"시간지연 단계를 넣음: {seconds:g}초(pause, 값 = {ms}밀리초)")
 
+    def add_excel_text(self) -> None:
+        column = simpledialog.askstring("엑셀 글", "증적 엑셀 열 이름", initialvalue="테이블명", parent=self.root)
+        if not column or not column.strip():
+            return
+        text = simpledialog.askstring("엑셀 글", f"'{column.strip()}' 칸에 넣을 글", initialvalue="${table}", parent=self.root)
+        if text is None:
+            return
+        self._insert(Command("excelText", column.strip(), text))
+        self.log(f"엑셀 글 단계를 넣음: 열 '{column.strip()}' = {text}(excelText, 엑셀 저장 때 한 줄에 들어감)")
+
     def add_save_excel(self) -> None:
         self._insert(Command("saveExcel"))
-        self.log("엑셀 저장 단계를 넣음: 한 줄에 A칸 = 대상(비우면 테이블 이름), B칸부터 그때까지 찍은 캡처")
+        self.log("엑셀 저장 단계를 넣음: 그때까지의 엑셀 글·캡처(값 = 열 이름)를 한 줄로(대상 = 시트 이름, 비우면 증적)")
 
     def find_replace(self) -> None:
         window = tk.Toplevel(self.root)

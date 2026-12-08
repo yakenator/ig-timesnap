@@ -1,12 +1,13 @@
-# 수정일시: 2026-12-08 14:03
+# 수정일시: 2026-12-08 14:15
 """명령 실행기. 테스트마다 명령을 차례로 실행하고 단계마다 화면을 캡처한다.
 
 - 실패 처리는 셀레늄 IDE와 같다. assert*나 일반 명령이 실패하면 그 테스트를 멈추고 다음 테스트로 간다. verify*는 실패로
   적고 계속한다. 지원하지 않는 명령은 SKIP으로 적고 계속한다(지원 명령은 docs/COMMANDS.md).
 - 캡처 모드(capture): all = 단계마다 보이는 화면 + snap 지정, snap = snap 지정과 실패 단계만, none = 캡처하지 않음.
 - 캡처 지정: capture 명령(대상 = 찾기 표현·page·region=…, 빈 칸은 보이는 화면), echo 대상 'snap …', 명령 설명 'snap …'.
-  값(value)은 캡처 설명으로 엑셀에 적는다.
-- 찍은 캡처는 증적 엑셀에 붙이기 전까지 모아 두고(pending), saveExcel 명령이 그때까지 모은 캡처를 한 줄로 붙인다(첫 칸 테이블명).
+  capture 값은 증적 엑셀 열 이름이다(실행 기록 엑셀에는 캡처 설명으로도 적힌다).
+- 증적 엑셀 칸은 excelText(대상 = 열 이름, 값 = 글)와 capture(값 = 열 이름)로만 정한다. 붙이기 전까지 모아 두고(pending),
+  saveExcel(대상 = 시트 이름, 비우면 '증적')이 그때까지 모은 칸을 한 줄로 붙인다. 자동으로 넣는 칸은 없다.
 - 변수: store* 명령이 담은 값을 ${이름}으로 쓴다. sendKeys·type 값의 ${KEY_ENTER} 같은 키 이름은 키로 바꾼다.
   항목 반복에서는 테스트를 시작할 때 ${table}에 테이블 이름을 넣는다.
 - type은 칸을 비우고(clear, 그다음 전체 선택 후 지우기) 입력한다. 쿼리 편집기(코드 편집기)처럼 clear가 안 먹는 칸도 비워진다.
@@ -50,6 +51,15 @@ class Shot:
     path: Path
     label: str
     evidence: bool = True           # 증적 엑셀에 붙임(capture·snap 지정). 실패·보이는 화면 자동 캡처는 실행 기록에만
+    column: str = ""                # 증적 엑셀 열 이름(capture 값)
+
+
+@dataclass
+class Cell:
+    """증적 엑셀 한 칸. path가 있으면 이미지, 없으면 글. 열 이름이 빈 이미지는 저장할 때 '캡처 n'."""
+    column: str
+    text: str = ""
+    path: Path | None = None
 
 
 @dataclass
@@ -103,7 +113,7 @@ class Runner:
         self.excel_path = Path(excel_path) if excel_path else None
         self.vars: dict[str, str] = {}
         self.frames: list = []                 # 지금 들어가 있는 프레임(바깥부터, 요소 또는 번호)
-        self.pending: list[Shot] = []          # 아직 증적 엑셀에 붙이지 않은 캡처
+        self.pending: list[Cell] = []          # 아직 증적 엑셀에 붙이지 않은 칸(excelText 글, 캡처)
         self.current: TestResult | None = None
         self.stop_requested = False
 
@@ -147,7 +157,7 @@ class Runner:
             step = StepResult(no=step_no, command=cmd.name, target=cmd.target, value=cmd.value, status=status,
                               message=message, at=at, seconds=round(time.monotonic() - started, 3))
             step.shots = self._shots(cmd, step, snap, shot_dir, value)
-            self.pending.extend(s for s in step.shots if s.evidence)
+            self.pending.extend(Cell(s.column, path=s.path) for s in step.shots if s.evidence)
             result.steps.append(step)
             self.log(f"  {step_no:>3} {status:<4} {cmd.name} {cmd.target} {('- ' + message) if message else ''}".rstrip())
             if stop:
@@ -156,14 +166,14 @@ class Runner:
         result.ended = datetime.now()
         return result
 
-    def save_evidence(self, name: str) -> int:
-        """모아 둔 캡처를 증적 엑셀에 한 줄(첫 칸 name, 다음 칸부터 캡처)로 붙이고 비운다. 쓴 줄 번호를 돌려준다."""
+    def save_evidence(self, sheet: str = "") -> int:
+        """모아 둔 칸을 증적 엑셀 sheet 시트(비우면 '증적')에 한 줄로 붙이고 비운다. 쓴 줄 번호를 돌려준다."""
         from timesnap import report
 
         if self.excel_path is None:
             raise ValueError("증적 엑셀 경로가 없음")
-        shots, self.pending = self.pending, []
-        return report.add_evidence_row(self.excel_path, name, shots)
+        cells, self.pending = self.pending, []
+        return report.add_evidence_row(self.excel_path, sheet or report.EVIDENCE_SHEET, cells)
 
     # ---------- 캡처 ----------
     @staticmethod
@@ -179,14 +189,14 @@ class Runner:
             return []
         specs = []
         if snap is not None and step.status == PASS:
-            specs.append((snap, value or snap.label, True))
+            specs.append((snap, value or snap.label, True, value))
         elif self.capture_mode == "all" or step.status == FAIL:
-            specs.append((capture.SnapSpec("viewport"), "실패 화면" if step.status == FAIL else "보이는 화면", False))
+            specs.append((capture.SnapSpec("viewport"), "실패 화면" if step.status == FAIL else "보이는 화면", False, ""))
         comment_snap = capture.parse_snap(cmd.comment) if step.status == PASS else None
         if comment_snap is not None:
-            specs.append((comment_snap, comment_snap.label, True))
+            specs.append((comment_snap, comment_snap.label, True, ""))
         shots = []
-        for index, (spec, label, evidence) in enumerate(specs, 1):
+        for index, (spec, label, evidence, column) in enumerate(specs, 1):
             try:
                 png = self._take(spec)
             except Exception as exc:
@@ -195,7 +205,7 @@ class Runner:
             shot_dir.mkdir(parents=True, exist_ok=True)
             path = shot_dir / f"{step.no:03d}_{_safe(cmd.name, 20)}{'' if index == 1 else f'_{index}'}.png"
             path.write_bytes(png)
-            shots.append(Shot(path=path, label=label, evidence=evidence))
+            shots.append(Shot(path=path, label=label, evidence=evidence, column=column.strip()))
         return shots
 
     def _take(self, spec: capture.SnapSpec) -> bytes:
@@ -501,9 +511,22 @@ class Runner:
         self.driver.close()
 
     def c_save_excel(self, cmd, target, value):
-        count = len(self.pending)
-        row = self.save_evidence(target or self.vars.get("table") or (self.current.name if self.current else ""))
-        return f"증적 {row}행에 캡처 {count}장"
+        from timesnap import report
+
+        sheet = target.strip() or report.EVIDENCE_SHEET
+        if not self.pending:
+            return f"증적 시트 {sheet}: 남길 것이 없음"
+        texts = sum(1 for c in self.pending if c.path is None)
+        shots = len(self.pending) - texts
+        row = self.save_evidence(sheet)
+        return f"증적 시트 {sheet} {row}행: 글 {texts}개, 캡처 {shots}장"
+
+    def c_excel_text(self, cmd, target, value):
+        column = target.strip()
+        if not column:
+            raise ValueError("대상(열 이름)이 비어 있음")
+        self.pending.append(Cell(column, text=value))
+        return f"{column} = {value}"
 
     def _alert(self):
         try:
@@ -578,5 +601,6 @@ COMMANDS = {
     "selectWindow": Runner.c_select_window,
     "close": Runner.c_close,
     "saveExcel": Runner.c_save_excel,
+    "excelText": Runner.c_excel_text,
 }
 ALL_COMMANDS = sorted([*COMMANDS, "echo", "capture"], key=str.lower)

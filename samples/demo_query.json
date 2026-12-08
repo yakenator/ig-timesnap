@@ -9,18 +9,19 @@
     {"command": "waitForElementVisible", "target": "id=sql", "value": "5000"}
   ],
   "each": [
+    {"command": "excelText", "target": "테이블명", "value": "${table}"},
     {"command": "type", "target": "id=sql", "value": "SELECT COUNT(*) FROM ${table}"},
     {"command": "click", "target": "id=run", "value": ""},
     {"command": "waitForElementPresent", "target": "css=#msg.done", "value": "10000"},
-    {"command": "capture", "target": "id=sql & id=msg & id=grid", "value": "${table} 건수(비우기 전)"},
+    {"command": "capture", "target": "id=sql & id=msg & id=grid", "value": "삭제 전"},
     {"command": "type", "target": "id=sql", "value": "TRUNCATE TABLE ${table}"},
     {"command": "click", "target": "id=run", "value": ""},
     {"command": "waitForElementPresent", "target": "css=#msg.done", "value": "10000"},
-    {"command": "capture", "target": "id=sql & id=msg & id=grid", "value": "${table} TRUNCATE"},
+    {"command": "capture", "target": "id=sql & id=msg & id=grid", "value": "삭제 명령"},
     {"command": "type", "target": "id=sql", "value": "SELECT COUNT(*) FROM ${table}"},
     {"command": "click", "target": "id=run", "value": ""},
     {"command": "waitForElementPresent", "target": "css=#msg.done", "value": "10000"},
-    {"command": "capture", "target": "id=sql & id=msg & id=grid", "value": "${table} 건수(비운 뒤)"},
+    {"command": "capture", "target": "id=sql & id=msg & id=grid", "value": "삭제 후"},
     {"command": "verifyText", "target": "css=#grid tbody td", "value": "0"},
     {"command": "saveExcel", "target": "", "value": ""}
   ],

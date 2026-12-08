@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 14:03
+# 수정일시: 2026-12-08 14:15
 """명령줄과 실행 흐름. 화면(gui.py)도 실행은 여기 execute를 쓴다.
 
   timesnap                         화면(녹화·편집·실행)
@@ -12,8 +12,8 @@
   테이블 목록(--tables)이 없으면 '테이블마다' 단계를 한 번 돈다.
 - .side + --tables: --setup 테스트를 한 번, 테이블마다 --each 테스트.
 - .side만: 고른 테스트(--suite, --test, 없으면 전부)를 차례로.
-- 캡처는 모아 두었다가 saveExcel 단계에서 증적 엑셀 한 줄(A칸 테이블명, B칸부터 캡처)로 붙인다. 테이블이 끝났을 때 아직 안 붙인
-  캡처가 있으면 그 테이블 이름으로 한 줄을 붙인다(saveExcel 단계가 없을 때, 실패·멈춤으로 saveExcel까지 못 갔을 때).
+- excelText 글과 capture 캡처는 모아 두었다가 saveExcel 단계에서 증적 엑셀 한 줄로 붙인다(칸은 열 이름으로 찾음).
+  테이블이 끝났을 때 아직 안 붙인 칸이 있으면 '증적' 시트에 한 줄을 붙인다(saveExcel 단계가 없을 때, 실패·멈춤으로 못 갔을 때).
 - 준비 단계가 실패하면 테이블 반복을 하지 않는다. 한 테이블이 실패해도 다음 테이블로 간다.
 - ${password}: 녹화 때 비밀번호 칸은 값 대신 ${password}로 남는다. 실행할 때 화면에서 묻거나 TIMESNAP_PASSWORD 환경변수로 준다.
 끝 코드: 모두 성공 0, 실패·멈춤이 있으면 1, 입력·준비 오류 2.
@@ -121,11 +121,11 @@ def _check_writable(path: Path) -> None:
             raise ValueError(f"증적 엑셀을 쓸 수 없음(엑셀에서 열려 있으면 닫으세요): {path}") from None
 
 
-def _flush(runner: Runner, name: str) -> int | None:
+def _flush(runner: Runner) -> int | None:
     if not runner.pending or runner.excel_path is None:
         runner.pending = []
         return None
-    return runner.save_evidence(name)
+    return runner.save_evidence()
 
 
 def _run_items(runner: Runner, setup, each, items: list[dict], variables: dict, log) -> list[TestResult]:
@@ -143,7 +143,7 @@ def _run_items(runner: Runner, setup, each, items: list[dict], variables: dict, 
             break
     results += setup_results
     try:
-        _flush(runner, "준비")
+        _flush(runner)
     except PermissionError:
         log(f"[오류] 증적 엑셀 저장 실패(엑셀에서 열려 있으면 닫으세요): {runner.excel_path}")
         return results
@@ -164,7 +164,7 @@ def _run_items(runner: Runner, setup, each, items: list[dict], variables: dict, 
             item_results.append(runner.run_test(no, test, {**variables, **item}, label or None))
         results += item_results
         try:
-            row = _flush(runner, label)
+            row = _flush(runner)
         except PermissionError:
             log(f"[오류] 증적 엑셀 저장 실패(엑셀에서 열려 있으면 닫으세요): {runner.excel_path}. 남은 테이블은 하지 않음")
             break

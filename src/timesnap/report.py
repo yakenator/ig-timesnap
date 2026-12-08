@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 13:40
+# 수정일시: 2026-12-08 14:15
 """실행 결과를 엑셀(.xlsx)로 저장한다. 엑셀이 깔려 있지 않아도 된다(openpyxl).
 
 - 요약 시트: 실행 정보(프로젝트, .side 파일, 브라우저, 시각, 캡처 모드)와 테스트별 결과 표(시트로 가는 링크).
@@ -6,10 +6,10 @@
   붙이고, 한 단계에 캡처가 여럿이면 다음 줄에 이어 붙인다. 이미지는 가로 IMAGE_WIDTH 픽셀에 맞춰 줄이고, 세로로 긴
   캡처(표 등)는 여러 줄에 걸쳐 놓아 다음 단계와 겹치지 않게 한다.
 
-증적 엑셀(add_evidence_row): '증적' 시트 하나에 saveExcel 명령(없으면 항목이 끝날 때)마다 한 줄. A칸 = 테이블명,
-B칸부터 그때까지 모은 캡처(capture·snap 지정만, 실패 화면은 빼고)를 찍은 순서대로 한 칸에 한 장(건수 → truncate → 건수면 B·C·D).
-첫 줄은 머리(EVIDENCE_HEADERS: 테이블명·삭제 전·삭제 명령·삭제 후, 넘는 칸은 캡처 n).
-캡처는 가로 EVIDENCE_WIDTH, 세로 한 줄 최대 높이에 맞춰 비율대로 줄인다. 파일이 없으면 만들고, 있으면 그 아래 줄에 더한다.
+증적 엑셀(add_evidence_row): saveExcel 명령(없으면 항목이 끝날 때)마다 시트(saveExcel 대상, 비우면 '증적')에 한 줄.
+칸은 excelText 글(대상 = 열 이름)과 capture 캡처(값 = 열 이름, 실패 화면은 빼고)뿐이고 자동으로 넣는 칸은 없다.
+1행 머리의 열 이름으로 칸을 찾고, 처음 보는 이름이면 열을 더한다. 캡처는 가로 EVIDENCE_WIDTH, 세로 한 줄 최대 높이에
+맞춰 비율대로 줄인다. 파일이 없으면 만들고, 있으면 그 아래 줄에 더한다.
 """
 from __future__ import annotations
 
@@ -21,15 +21,15 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.drawing.image import Image as XLImage
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.utils.cell import coordinate_to_tuple
 from PIL import Image
 
-from timesnap.runner import FAIL, PASS, SKIP, STOP, Shot, TestResult
+from timesnap.runner import FAIL, PASS, SKIP, STOP, Cell, TestResult
 
 IMAGE_WIDTH = 520                 # 엑셀에 붙일 때 가로 픽셀
 MAX_ROW_POINTS = 409              # 엑셀 한 줄 최대 높이(포인트)
 PX_TO_POINTS = 0.75
 EVIDENCE_SHEET = "증적"
-EVIDENCE_HEADERS = ("테이블명", "삭제 전", "삭제 명령", "삭제 후")   # 넘는 캡처 칸은 "캡처 n"
 EVIDENCE_WIDTH = 900              # 증적 엑셀 캡처 최대 가로 픽셀
 EVIDENCE_HEIGHT = int((MAX_ROW_POINTS - 6) / PX_TO_POINTS)    # 한 줄에 들어가는 최대 세로 픽셀(넘으면 비율대로 줄임)
 HEADER_FILL = PatternFill("solid", fgColor="F2F2F2")
@@ -142,33 +142,77 @@ def _write_test(ws, result: TestResult) -> None:
             row = _place_image(ws, row, image_column, shot.path)
 
 
-def add_evidence_row(path: Path, name: str, shots: list[Shot]) -> int:
-    """증적 엑셀 '증적' 시트에 한 줄을 더하고 저장한다(파일·시트가 없으면 만듦). 쓴 줄 번호를 돌려준다."""
+def _last_row(ws) -> int:
+    """글 칸과 이미지(이미지는 셀을 만들지 않음) 가운데 가장 아래 줄 번호."""
+    last = ws.max_row
+    for picture in ws._images:
+        anchor = picture.anchor
+        if isinstance(anchor, str):
+            last = max(last, coordinate_to_tuple(anchor)[0])
+        else:
+            last = max(last, anchor._from.row + 1)
+    return last
+
+
+def _text_width(text: str) -> int:
+    return sum(2 if ord(ch) > 127 else 1 for ch in text) + 2
+
+
+def add_evidence_row(path: Path, sheet: str, cells: list[Cell]) -> int:
+    """증적 엑셀 sheet 시트에 한 줄을 더하고 저장한다(파일·시트가 없으면 만듦). 쓴 줄 번호를 돌려준다.
+
+    칸은 1행 머리의 열 이름으로 찾아 넣고, 처음 보는 이름이면 오른쪽 끝에 열을 더한다. 열 이름이 빈 캡처는 '캡처 n'
+    (그 줄 안 캡처 순번), 한 줄 안에서 이름이 겹치면 '이름 2'처럼 붙인다.
+    """
     if path.exists():
         workbook = load_workbook(path)
     else:
         workbook = Workbook()
         workbook.remove(workbook.active)
-    if EVIDENCE_SHEET in workbook.sheetnames:
-        ws = workbook[EVIDENCE_SHEET]
+    title = re.sub(r"[\[\]:*?/\\]", "_", sheet)[:31] or EVIDENCE_SHEET
+    if title in workbook.sheetnames:
+        ws = workbook[title]
     else:
-        ws = workbook.create_sheet(EVIDENCE_SHEET, 0)
-        ws.freeze_panes = "B2"
-        ws.column_dimensions["A"].width = 24
-    columns = max(len(shots), ws.max_column - 1)
-    _header(ws, 1, [EVIDENCE_HEADERS[i] if i < len(EVIDENCE_HEADERS) else f"캡처 {i}" for i in range(columns + 1)])
-    row = ws.max_row + 1
-    ws.cell(row=row, column=1, value=name).alignment = Alignment(vertical="center", wrap_text=True)
+        ws = workbook.create_sheet(title, 0 if title == EVIDENCE_SHEET else None)
+        ws.freeze_panes = "A2"
+    columns = {}
+    for col in range(1, ws.max_column + 1):
+        value = ws.cell(row=1, column=col).value
+        if value not in (None, "") and str(value) not in columns:
+            columns[str(value)] = col
+    row = _last_row(ws) + 1
+    used: set[str] = set()
+    shot_no = 0
     tallest = 0
-    for column, shot in enumerate(shots, 2):
-        with Image.open(shot.path) as image:
-            width, height = image.size
-        scale = min(1.0, EVIDENCE_WIDTH / width, EVIDENCE_HEIGHT / height) if width and height else 1.0
-        picture = XLImage(str(shot.path))
-        picture.width, picture.height = max(1, int(width * scale)), max(1, int(height * scale))
-        letter = get_column_letter(column)
+    for cell in cells:
+        name = cell.column
+        if cell.path is not None:
+            shot_no += 1
+            name = name or f"캡처 {shot_no}"
+        base, n = name, 2
+        while name in used:
+            name = f"{base} {n}"
+            n += 1
+        used.add(name)
+        if name not in columns:
+            columns[name] = max(columns.values(), default=0) + 1
+            head = ws.cell(row=1, column=columns[name], value=name)
+            head.font, head.fill = Font(bold=True), HEADER_FILL
+        col = columns[name]
+        letter = get_column_letter(col)
+        width = ws.column_dimensions[letter].width or 0
+        width = max(width, _text_width(name))
+        if cell.path is None:
+            ws.cell(row=row, column=col, value=cell.text).alignment = Alignment(vertical="center", wrap_text=True)
+            ws.column_dimensions[letter].width = max(width, min(60, _text_width(cell.text)))
+            continue
+        with Image.open(cell.path) as image:
+            w, h = image.size
+        scale = min(1.0, EVIDENCE_WIDTH / w, EVIDENCE_HEIGHT / h) if w and h else 1.0
+        picture = XLImage(str(cell.path))
+        picture.width, picture.height = max(1, int(w * scale)), max(1, int(h * scale))
         ws.add_image(picture, f"{letter}{row}")
-        ws.column_dimensions[letter].width = max(ws.column_dimensions[letter].width or 0, picture.width / 7 + 2)
+        ws.column_dimensions[letter].width = max(width, picture.width / 7 + 2)
         tallest = max(tallest, picture.height)
     if tallest:
         ws.row_dimensions[row].height = min(MAX_ROW_POINTS, tallest * PX_TO_POINTS + 6)
