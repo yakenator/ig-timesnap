@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 16:55
+# 수정일시: 2026-12-08 17:20
 # Windows 꾸러미(timesnap.exe + 엣지·크롬 드라이버 + 예제)를 Windows에서 만들고, 화면이 뜨는지와 엣지·크롬으로 예제가
 # 도는지 확인한 뒤 실행 기록에 'timesnap-windows'로 올린다. main의 소스·빌드 파일이 바뀌면 돌고, Actions 화면에서 직접
 # 돌릴 수도 있다(Run workflow).
@@ -26,8 +26,16 @@ jobs:
         with:
           python-version: "3.12"
       - name: 꾸러미 만들기
-        shell: cmd
-        run: packaging\build_exe.bat
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          cmd /c packaging\build_exe.bat 2>&1 | Tee-Object -FilePath build.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $tail = (Get-Content build.log -Tail 30 | ForEach-Object { $_.Replace("%", "%25") }) -join "%0A"
+            echo "::error title=꾸러미 만들기 실패(끝 코드 $code)::$tail"
+            exit $code
+          }
       - name: 꾸러미 확인(화면이 뜨는지, 엣지·크롬으로 예제 실행)
         shell: pwsh
         run: |
