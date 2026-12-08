@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 10:46
+# 수정일시: 2026-12-08 12:12
 """녹화. 화면(gui.py)이 띄운 브라우저에서 사람이 한 동작을 단계(셀레늄 IDE 명령)로 받는다. 엣지·크롬만.
 
 브라우저 쪽: 녹화 스크립트(RECORDER_JS)를 새로 열리는 모든 문서(CDP Page.addScriptToEvaluateOnNewDocument)와 지금 문서에
@@ -523,6 +523,10 @@ class Recorder:
                 with self._lock:
                     self._poll()
             except BrowserClosed:
+                try:
+                    self.driver.quit()                # 맥 크롬은 창을 다 닫아도 남아 프로필을 잡고 있음
+                except Exception:
+                    pass
                 self._notify("closed")
                 return
             except UnexpectedAlertPresentException:
