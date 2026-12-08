@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 13:40
+# 수정일시: 2026-12-08 14:03
 """명령 실행기. 테스트마다 명령을 차례로 실행하고 단계마다 화면을 캡처한다.
 
 - 실패 처리는 셀레늄 IDE와 같다. assert*나 일반 명령이 실패하면 그 테스트를 멈추고 다음 테스트로 간다. verify*는 실패로
@@ -125,7 +125,7 @@ class Runner:
         shot_dir = self.out_dir / "screenshots" / f"{no:02d}_{_safe(name)}"
         self.log(f"[테스트 {no}] {name}")
         step_no = 0
-        for cmd in test.commands:
+        for cmd in list(test.commands):           # 화면이 실행 중에 고친 값은 바로, 더하거나 뺀 단계는 다음 테스트부터
             if not cmd.enabled:
                 continue
             if self.stop_requested:
@@ -369,7 +369,9 @@ class Runner:
         self._find(target, cmd.targets).submit()
 
     def c_pause(self, cmd, target, value):
-        time.sleep(float(target or value or 0) / 1000)
+        ms = float(value or target or 0)                  # 밀리초. 값 칸을 먼저(셀레늄 IDE .side는 대상 칸)
+        time.sleep(ms / 1000)
+        return f"{ms / 1000:g}초 기다림"
 
     def c_wait_present(self, cmd, target, value):
         self._wait(float(value or self.timeout * 1000) / 1000).until(EC.presence_of_element_located(locator.parse(target)))

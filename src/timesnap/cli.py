@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 13:40
+# 수정일시: 2026-12-08 14:03
 """명령줄과 실행 흐름. 화면(gui.py)도 실행은 여기 execute를 쓴다.
 
   timesnap                         화면(녹화·편집·실행)
@@ -172,8 +172,9 @@ def _run_items(runner: Runner, setup, each, items: list[dict], variables: dict, 
     return results
 
 
-def execute(args, log=print, on_runner=None) -> Outcome:
-    """실행 하나. log는 진행 기록을 받을 함수, on_runner는 만든 Runner를 받을 함수(화면의 멈춤 단추용)."""
+def execute(args, log=print, on_runner=None, live: "scenario.Scenario | None" = None) -> Outcome:
+    """실행 하나. log는 진행 기록을 받을 함수, on_runner는 만든 Runner를 받을 함수(화면의 멈춤 단추용).
+    live는 화면이 넘기는 시나리오: 파일을 다시 읽지 않고 화면의 단계 목록을 그대로 써서 실행 중 고친 것이 반영된다."""
     from timesnap import driver as drivers
 
     variables = {}
@@ -184,8 +185,8 @@ def execute(args, log=print, on_runner=None) -> Outcome:
         tables = [str(t) for t in args.tables]
     else:
         tables = _tables(args.tables) if args.tables else []
-    if scenario.is_scenario(args.side):
-        sc = scenario.load(args.side)
+    if live is not None or scenario.is_scenario(args.side):
+        sc = live or scenario.load(args.side)
         name, url = sc.name, sc.url
         setup = [sc.setup_test()] if any(c.enabled for c in sc.setup) else []
         each = [sc.each_test()] if any(c.enabled for c in sc.each) else []

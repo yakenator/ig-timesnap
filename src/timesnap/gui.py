@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 13:40
+# 수정일시: 2026-12-08 14:03
 """화면: 녹화·편집·실행(tkinter).
 
 - 파일: 시나리오(.json) 새로·열기·저장, 셀레늄 IDE .side 가져오기(준비·테이블마다 테스트를 고름).
@@ -452,8 +452,8 @@ class App:
         if seconds is None:
             return
         ms = int(round(seconds * 1000))
-        self._insert(Command("pause", str(ms), comment=f"{seconds:g}초 기다림"))
-        self.log(f"시간지연 단계를 넣음: {seconds:g}초(pause {ms}, 대상 = 밀리초)")
+        self._insert(Command("pause", "", str(ms), comment=f"{seconds:g}초 기다림"))
+        self.log(f"시간지연 단계를 넣음: {seconds:g}초(pause, 값 = {ms}밀리초)")
 
     def add_save_excel(self) -> None:
         self._insert(Command("saveExcel"))
@@ -870,6 +870,7 @@ class App:
         except ValueError:
             timeout = 10.0
         sc = self._scenario()
+        sc.setup, sc.each = self.steps["setup"], self.steps["each"]    # 화면의 목록 그대로: 실행 중 고친 것이 반영됨
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         safe = re.sub(r'[\\/:*?"<>|\s]+', "_", sc.name).strip("_") or "timesnap"
         args = argparse.Namespace(side=str(self.path), tables=tables or None, excel=self.excel_var.get().strip() or None,
@@ -885,7 +886,7 @@ class App:
             try:
                 if recorder is not None:
                     recorder.stop()                     # 프로필 잠금이 풀린 뒤 실행 브라우저를 띄운다
-                outcome = cli.execute(args, log=log, on_runner=lambda r: setattr(self, "runner", r))
+                outcome = cli.execute(args, log=log, on_runner=lambda r: setattr(self, "runner", r), live=sc)
             except Exception as exc:
                 log(f"[오류] {type(exc).__name__}: {exc}")
             self._post("call", lambda: self._run_done(outcome))

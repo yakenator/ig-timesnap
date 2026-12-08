@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 13:30
+# 수정일시: 2026-12-08 14:03
 """녹화. 화면(gui.py)이 띄운 브라우저에서 사람이 한 동작을 단계(셀레늄 IDE 명령)로 받는다. 엣지·크롬만.
 
 브라우저 쪽: 녹화 스크립트(RECORDER_JS)를 새로 열리는 모든 문서(CDP Page.addScriptToEvaluateOnNewDocument)와 지금 문서에
@@ -21,7 +21,7 @@ listener는 녹화 스레드에서 불리므로 화면은 큐로 받아 화면 �
 | 창 닫기 | close(페이지가 스스로 닫은 것으로 보이면 빼고), selectWindow(돌아간 창) |
 | 주소창 입력·브라우저의 뒤로·앞으로·새로고침 | open·goBack·goForward·refresh. 동작 뒤 3초 안의 페이지 이동은 그 동작 때문으로 보고 뺀다 |
 | 캡처 고르기(요소·여러 요소·끌어서 영역) | capture 찾기 표현 / 표현 & 표현 / region=x,y,너비,높이 |
-| 앞 단계 뒤 1초 넘게 걸린 동작(auto_wait) | 그 앞에 pause 걸린 밀리초(0.1초 단위). 입력은 치기 시작한 때까지, 이동 뒤는 페이지가 뜬 뒤부터 |
+| 앞 단계 뒤 1초 넘게 걸린 동작(auto_wait) | 그 앞에 pause, 값 = 걸린 밀리초(0.1초 단위). 입력은 치기 시작한 때까지, 이동 뒤는 페이지가 뜬 뒤부터 |
 
 찾기 표현 순서: id(자동 생성으로 보이는 id는 뒤로) → data-testid·aria-label·name·placeholder·title → 링크·버튼 글 →
 css 경로 → xpath 위치. 첫 표현이 대상, 나머지는 targets(실행 때 첫 표현이 없으면 차례로 본다).
@@ -761,7 +761,7 @@ class Recorder:
         gap = start - self._last_step_t
         if gap >= AUTO_WAIT_MIN_MS:
             ms = int(round(gap / 100.0)) * 100
-            self._add(Command("pause", str(ms), comment=f"{ms / 1000:g}초 기다림(녹화)"))
+            self._add(Command("pause", "", str(ms), comment=f"{ms / 1000:g}초 기다림(녹화)"))
 
     def _frames(self, frames: list[str]) -> None:
         if frames == self.frame_path:
