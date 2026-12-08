@@ -1,9 +1,9 @@
 # ig-timesnap
 
-수정일시: 2026-12-08 09:36
+수정일시: 2026-12-08 09:41
 
 셀레늄 IDE로 녹화한 웹 화면 절차(.side)를 실행하면서 화면을 캡처하고, 캡처를 엑셀에 붙여 저장한다.
-Windows PC에서 실행 파일 하나(`timesnap.exe`)로 돈다. 엑셀이 깔려 있지 않아도 된다.
+Windows PC는 `timesnap.exe`, 맥은 `timesnap` 실행 파일 하나로 돈다. 엑셀이 깔려 있지 않아도 된다.
 
 ## 상태
 
@@ -14,13 +14,14 @@ Windows PC에서 실행 파일 하나(`timesnap.exe`)로 돈다. 엑셀이 깔�
 | 실행 기록 엑셀(요약 + 테스트별 단계·캡처) | 완료 |
 | 테이블 반복 + 증적 엑셀(테이블마다 시트, 없으면 만들고 있으면 더함) | 완료 |
 | Windows 실행 파일 빌드(`packaging/build_exe.bat`) | 스크립트만, Windows에서 빌드 확인 전 |
+| 맥 실행 파일 빌드(`packaging/build_mac.sh`) | 완료(arm64에서 빌드·예제 실행 확인) |
 | 실제 업무 화면 .side 녹화·실행 | 예정 |
 
 ## 준비
 
 1. 브라우저: 엣지(기본) 또는 크롬.
-2. 드라이버: 브라우저 버전과 같은 버전의 `msedgedriver.exe`(엣지) 또는 `chromedriver.exe`(크롬).
-   폐쇄망에서는 자동으로 받지 못하므로 `timesnap.exe`와 같은 폴더에 두거나 `--driver`로 준다.
+2. 드라이버: 브라우저 버전과 같은 버전의 `msedgedriver.exe`(엣지) 또는 `chromedriver.exe`(크롬). 맥은 `.exe` 없는 같은 이름.
+   폐쇄망에서는 자동으로 받지 못하므로 실행 파일과 같은 폴더에 두거나 `--driver`로 준다.
 3. 녹화: 셀레늄 IDE(브라우저 확장)로 절차를 녹화해 `.side`로 저장한다. 캡처할 곳에 `echo` 명령을 넣고 대상에 `snap …`을 적는다.
 
 ## 사용
@@ -65,6 +66,25 @@ packaging\build_exe.bat
 ```
 
 `dist\timesnap.exe`가 만들어진다. 이 파일과 드라이버만 폐쇄망 PC로 옮긴다.
+
+## 빌드(맥)
+
+인터넷이 되는 맥(파이썬 3.10 이상)에서:
+
+```
+packaging/build_mac.sh
+PYTHON=/opt/homebrew/bin/python3.12 packaging/build_mac.sh   # 파이썬을 지정할 때(맥 기본 python3는 3.9라 안 됨)
+```
+
+| 만들어지는 것 | 내용 |
+|---|---|
+| `dist/timesnap` | 실행 파일 하나(약 26MB) |
+| `dist/timesnap-<버전>-macos-<CPU>.zip` | 옮기기용 압축(실행 권한 유지) |
+
+- 빌드한 맥의 CPU에서만 돈다(arm64 = M 칩, x86_64 = 인텔). 인텔 맥용은 인텔 맥에서 빌드한다.
+- 서명하지 않은 파일이라 다른 맥으로 내려받아 옮기면 막힐 수 있다. 그때는 실행 파일과 드라이버 모두
+  `xattr -d com.apple.quarantine timesnap chromedriver`로 푼다.
+- 실행: `./timesnap run 업무.side --browser chrome`(엣지면 `msedgedriver`, 크롬이면 `chromedriver`를 옆에 둠).
 
 ## 개발
 
