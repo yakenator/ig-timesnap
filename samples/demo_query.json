@@ -1,0 +1,35 @@
+{
+  "format": "ig-timesnap/1",
+  "name": "쿼리예제",
+  "url": "http://localhost:8765",
+  "setup": [
+    {"command": "open", "target": "/", "value": ""},
+    {"command": "setWindowSize", "target": "1280x900", "value": ""},
+    {"command": "click", "target": "linkText=쿼리 콘솔", "value": "", "targets": ["linkText=쿼리 콘솔", "id=menu-console"]},
+    {"command": "waitForElementVisible", "target": "id=sql", "value": "5000"}
+  ],
+  "each": [
+    {"command": "type", "target": "id=sql", "value": "SELECT COUNT(*) FROM ${table}"},
+    {"command": "click", "target": "id=run", "value": ""},
+    {"command": "waitForElementPresent", "target": "css=#msg.done", "value": "10000"},
+    {"command": "capture", "target": "id=sql & id=msg & id=grid", "value": "${table} 건수(비우기 전)"},
+    {"command": "type", "target": "id=sql", "value": "TRUNCATE TABLE ${table}"},
+    {"command": "click", "target": "id=run", "value": ""},
+    {"command": "waitForElementPresent", "target": "css=#msg.done", "value": "10000"},
+    {"command": "capture", "target": "id=sql & id=msg & id=grid", "value": "${table} TRUNCATE"},
+    {"command": "type", "target": "id=sql", "value": "SELECT COUNT(*) FROM ${table}"},
+    {"command": "click", "target": "id=run", "value": ""},
+    {"command": "waitForElementPresent", "target": "css=#msg.done", "value": "10000"},
+    {"command": "capture", "target": "id=sql & id=msg & id=grid", "value": "${table} 건수(비운 뒤)"},
+    {"command": "verifyText", "target": "css=#grid tbody td", "value": "0"},
+    {"command": "saveExcel", "target": "", "value": "${table} 비우기 증적"}
+  ],
+  "settings": {
+    "tables": "TB_CUSTOMER\nTB_ORDER\nTB_ITEM\n",
+    "excel": "",
+    "browser": "edge",
+    "driver": "",
+    "timeout": 10,
+    "profile": false
+  }
+}

@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 09:36
+# 수정일시: 2026-12-08 10:11
 """화면 캡처. 보이는 화면, 페이지 전체, 특정 노드(주로 표), 좌표 영역.
 
 크롬·엣지(크로미움)는 개발자 도구 프로토콜(CDP) Page.captureScreenshot의 captureBeyondViewport로 화면보다 큰
@@ -60,11 +60,11 @@ def parse_snap(text: str) -> SnapSpec | None:
     return spec
 
 
-def _is_chromium(driver) -> bool:
+def is_chromium(driver) -> bool:
     return hasattr(driver, "execute_cdp_cmd")
 
 
-def _cdp_clip(driver, x: float, y: float, width: float, height: float) -> bytes:
+def clip(driver, x: float, y: float, width: float, height: float) -> bytes:
     shot = driver.execute_cdp_cmd("Page.captureScreenshot", {
         "format": "png", "captureBeyondViewport": True,
         "clip": {"x": x, "y": y, "width": max(width, 1), "height": max(height, 1), "scale": 1}})
@@ -76,35 +76,42 @@ def viewport(driver) -> bytes:
 
 
 def page(driver) -> bytes:
-    if not _is_chromium(driver):
+    if not is_chromium(driver):
         return viewport(driver)
     width, height = driver.execute_script(
         "const d = document.documentElement, b = document.body;"
         "return [Math.max(d.scrollWidth, b ? b.scrollWidth : 0), Math.max(d.scrollHeight, b ? b.scrollHeight : 0)];")
-    return _cdp_clip(driver, 0, 0, width, height)
+    return clip(driver, 0, 0, width, height)
 
 
 def element(driver, el) -> bytes:
     return elements(driver, [el])
 
 
+def client_box(driver, els: list) -> list[float]:
+    """노드들을 감싸는 상자(지금 문서의 보이는 화면 좌표) [왼, 위, 오른, 아래]."""
+    return driver.execute_script(
+        "const rs = Array.from(arguments).map(e => e.getBoundingClientRect());"
+        "return [Math.min(...rs.map(r => r.left)), Math.min(...rs.map(r => r.top)),"
+        " Math.max(...rs.map(r => r.right)), Math.max(...rs.map(r => r.bottom))];", *els)
+
+
 def elements(driver, els: list) -> bytes:
     """노드들을 감싸는 영역(페이지 좌표) 한 장. 노드 하나면 그 노드만."""
-    if not _is_chromium(driver) and len(els) == 1:
+    if not is_chromium(driver) and len(els) == 1:
         return els[0].screenshot_as_png
-    left, top, right, bottom = driver.execute_script(
-        "const rs = Array.from(arguments).map(e => e.getBoundingClientRect());"
-        "return [Math.min(...rs.map(r => r.left)) + window.scrollX, Math.min(...rs.map(r => r.top)) + window.scrollY,"
-        " Math.max(...rs.map(r => r.right)) + window.scrollX, Math.max(...rs.map(r => r.bottom)) + window.scrollY];", *els)
-    if _is_chromium(driver):
-        return _cdp_clip(driver, left, top, right - left, bottom - top)
+    left, top, right, bottom = client_box(driver, els)
+    scroll_x, scroll_y = driver.execute_script("return [window.scrollX, window.scrollY];")
+    left, right, top, bottom = left + scroll_x, right + scroll_x, top + scroll_y, bottom + scroll_y
+    if is_chromium(driver):
+        return clip(driver, left, top, right - left, bottom - top)
     return region(driver, f"{left},{top},{right - left},{bottom - top}")
 
 
 def region(driver, spec: str) -> bytes:
     x, y, width, height = (float(n) for n in spec.split(","))
-    if _is_chromium(driver):
-        return _cdp_clip(driver, x, y, width, height)
+    if is_chromium(driver):
+        return clip(driver, x, y, width, height)
     from PIL import Image
 
     ratio, scroll_x, scroll_y = driver.execute_script(

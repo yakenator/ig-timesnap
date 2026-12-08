@@ -1,14 +1,17 @@
-# 수정일시: 2026-12-08 09:36
-"""셀레늄 IDE 명령 실행기. 테스트마다 명령을 차례로 실행하고 단계마다 화면을 캡처한다.
+# 수정일시: 2026-12-08 10:11
+"""명령 실행기. 테스트마다 명령을 차례로 실행하고 단계마다 화면을 캡처한다.
 
 - 실패 처리는 셀레늄 IDE와 같다. assert*나 일반 명령이 실패하면 그 테스트를 멈추고 다음 테스트로 간다. verify*는 실패로
   적고 계속한다. 지원하지 않는 명령은 SKIP으로 적고 계속한다(지원 명령은 docs/COMMANDS.md).
 - 캡처 모드(capture): all = 단계마다 보이는 화면 + snap 지정, snap = snap 지정과 실패 단계만, none = 캡처하지 않음.
-- snap 지정(capture.py): echo 대상이 'snap …'이면 그 단계가 캡처 단계다. 명령 설명(comment)이 'snap …'이면 그 명령
-  다음에 캡처한다. echo의 값(value)은 캡처 설명으로 엑셀에 적는다.
+- 캡처 지정: capture 명령(대상 = 찾기 표현·page·region=…, 빈 칸은 보이는 화면), echo 대상 'snap …', 명령 설명 'snap …'.
+  값(value)은 캡처 설명으로 엑셀에 적는다.
+- 찍은 캡처는 증적 엑셀에 붙이기 전까지 모아 두고(pending), saveExcel 명령이 그때까지 모은 캡처를 시트 하나에 붙인다.
 - 변수: store* 명령이 담은 값을 ${이름}으로 쓴다. sendKeys·type 값의 ${KEY_ENTER} 같은 키 이름은 키로 바꾼다.
-  테이블 반복(cli --each·--tables)에서는 테스트를 시작할 때 ${table}에 테이블 이름을 넣는다.
+  항목 반복에서는 테스트를 시작할 때 ${table}에 테이블 이름을 넣는다.
 - type은 칸을 비우고(clear, 그다음 전체 선택 후 지우기) 입력한다. 쿼리 편집기(코드 편집기)처럼 clear가 안 먹는 칸도 비워진다.
+- 프레임 안 요소 캡처는 프레임 위치를 더해 페이지 좌표로 바꿔 찍는다.
+- 멈춤(stop_requested)은 지금 단계가 끝나면 그 테스트를 멈춘다(결과 STOP).
 """
 from __future__ import annotations
 
@@ -29,7 +32,7 @@ from selenium.webdriver.support.ui import Select, WebDriverWait
 from timesnap import capture, locator
 from timesnap.side import Command, Test
 
-PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
+PASS, FAIL, SKIP, STOP = "PASS", "FAIL", "SKIP", "STOP"
 CAPTURE_MODES = ("all", "snap", "none")
 VAR = re.compile(r"\$\{([^}]+)\}")
 
@@ -68,13 +71,21 @@ class TestResult:
     started: datetime
     ended: datetime | None = None
     steps: list[StepResult] = field(default_factory=list)
+    stopped: bool = False
 
     @property
     def status(self) -> str:
-        return FAIL if any(s.status == FAIL for s in self.steps) else PASS
+        if any(s.status == FAIL for s in self.steps):
+            return FAIL
+        return STOP if self.stopped else PASS
 
     def count(self, status: str) -> int:
         return sum(1 for s in self.steps if s.status == status)
+
+
+def overall(results: list[TestResult]) -> str:
+    statuses = {r.status for r in results}
+    return FAIL if FAIL in statuses else STOP if STOP in statuses else PASS
 
 
 def _safe(text: str, limit: int = 40) -> str:
@@ -83,35 +94,49 @@ def _safe(text: str, limit: int = 40) -> str:
 
 class Runner:
     def __init__(self, driver, base_url: str, out_dir: Path, capture_mode: str = "all", timeout: float = 10.0,
-                 log=print):
+                 log=print, excel_path: Path | None = None):
         if capture_mode not in CAPTURE_MODES:
             raise ValueError(f"캡처 모드는 {', '.join(CAPTURE_MODES)} 중 하나여야 함: {capture_mode!r}")
         self.driver, self.base_url, self.out_dir = driver, base_url, Path(out_dir)
         self.capture_mode, self.timeout, self.log = capture_mode, timeout, log
+        self.excel_path = Path(excel_path) if excel_path else None
         self.vars: dict[str, str] = {}
+        self.frames: list = []                 # 지금 들어가 있는 프레임(바깥부터, 요소 또는 번호)
+        self.pending: list[Shot] = []          # 아직 증적 엑셀에 붙이지 않은 캡처
+        self.current: TestResult | None = None
+        self.stop_requested = False
 
     # ---------- 실행 ----------
     def run(self, tests: list[Test]) -> list[TestResult]:
-        return [self.run_test(no, test) for no, test in enumerate(tests, 1)]
+        results = []
+        for no, test in enumerate(tests, 1):
+            if self.stop_requested:
+                break
+            results.append(self.run_test(no, test))
+        return results
 
     def run_test(self, no: int, test: Test, variables: dict[str, str] | None = None,
                  label: str | None = None) -> TestResult:
-        """테스트 하나. variables는 시작할 때 넣을 변수(테이블 반복의 table), label은 결과 이름 뒤에 붙일 글."""
+        """테스트 하나. variables는 시작할 때 넣을 변수(항목 반복의 table), label은 결과 이름 뒤에 붙일 글."""
         self.vars = dict(variables or {})
         name = f"{test.name} [{label}]" if label else test.name
-        result = TestResult(no=no, name=name, started=datetime.now())
+        result = self.current = TestResult(no=no, name=name, started=datetime.now())
         shot_dir = self.out_dir / "screenshots" / f"{no:02d}_{_safe(name)}"
         self.log(f"[테스트 {no}] {name}")
         step_no = 0
         for cmd in test.commands:
             if not cmd.enabled:
                 continue
+            if self.stop_requested:
+                result.stopped = True
+                self.log("  멈춤 요청으로 이 테스트를 멈춤")
+                break
             step_no += 1
             started, at = time.monotonic(), datetime.now()
-            status, message, stop = PASS, "", False
+            status, message, stop, snap = PASS, "", False, None
             target, value = self._sub(cmd.target), self._sub(cmd.value)
-            snap = capture.parse_snap(target) if cmd.name == "echo" else None
             try:
+                snap = self._snap_of(cmd.name, target)
                 message = self._execute(cmd, target, value, snap) or ""
             except Unsupported as exc:
                 status, message = SKIP, str(exc)
@@ -121,6 +146,7 @@ class Runner:
             step = StepResult(no=step_no, command=cmd.name, target=cmd.target, value=cmd.value, status=status,
                               message=message, at=at, seconds=round(time.monotonic() - started, 3))
             step.shots = self._shots(cmd, step, snap, shot_dir, value)
+            self.pending.extend(step.shots)
             result.steps.append(step)
             self.log(f"  {step_no:>3} {status:<4} {cmd.name} {cmd.target} {('- ' + message) if message else ''}".rstrip())
             if stop:
@@ -129,7 +155,26 @@ class Runner:
         result.ended = datetime.now()
         return result
 
+    def save_evidence(self, sheet: str, title: str = "", results: list[TestResult] | None = None) -> str:
+        """모아 둔 캡처를 증적 엑셀 시트 하나에 붙이고 비운다. 시트 이름을 돌려준다."""
+        from timesnap import report
+
+        if self.excel_path is None:
+            raise ValueError("증적 엑셀 경로가 없음")
+        shots, self.pending = self.pending, []
+        if results is None:
+            results = [self.current] if self.current else []
+        return report.add_evidence_sheet(self.excel_path, sheet, title or sheet, results, shots)
+
     # ---------- 캡처 ----------
+    @staticmethod
+    def _snap_of(name: str, target: str):
+        if name == "echo":
+            return capture.parse_snap(target)
+        if name == "capture":
+            return capture.parse_snap(f"{capture.SNAP_WORD} {target}".strip())
+        return None
+
     def _shots(self, cmd: Command, step: StepResult, snap, shot_dir: Path, value: str) -> list[Shot]:
         if self.capture_mode == "none":
             return []
@@ -155,13 +200,48 @@ class Runner:
         return shots
 
     def _take(self, spec: capture.SnapSpec) -> bytes:
-        if spec.kind == "page":
-            return capture.page(self.driver)
         if spec.kind == "element":
-            return capture.elements(self.driver, [self._find(part) for part in spec.locators])
-        if spec.kind == "region":
-            return capture.region(self.driver, spec.target)
-        return capture.viewport(self.driver)
+            elements = [self._find(part) for part in spec.locators]
+            if not self.frames or not capture.is_chromium(self.driver):
+                return capture.elements(self.driver, elements)
+            left, top, right, bottom = capture.client_box(self.driver, elements)
+            dx, dy = self._frame_offset()
+            return capture.clip(self.driver, left + dx, top + dy, right - left, bottom - top)
+        if spec.kind == "viewport":
+            return capture.viewport(self.driver)
+        return self._at_top(lambda: capture.page(self.driver) if spec.kind == "page"
+                            else capture.region(self.driver, spec.target))
+
+    def _at_top(self, fn):
+        """프레임 밖(페이지)에서 fn을 하고 들어가 있던 프레임으로 돌아온다."""
+        if not self.frames:
+            return fn()
+        self.driver.switch_to.default_content()
+        try:
+            return fn()
+        finally:
+            for ref in self.frames:
+                self.driver.switch_to.frame(ref)
+
+    def _frame_offset(self) -> tuple[float, float]:
+        """지금 프레임의 내용 왼쪽 위가 페이지(맨 바깥 문서) 좌표로 어디인지."""
+        dx = dy = 0.0
+        for depth in range(len(self.frames), 0, -1):
+            ref = self.frames[depth - 1]
+            self.driver.switch_to.default_content()
+            for outer in self.frames[:depth - 1]:
+                self.driver.switch_to.frame(outer)
+            x, y = self.driver.execute_script(
+                "let f = arguments[0];"
+                "if (typeof f === 'number') f = document.querySelectorAll('iframe, frame')[f];"
+                "const r = f.getBoundingClientRect(), s = getComputedStyle(f);"
+                "return [r.left + f.clientLeft + parseFloat(s.paddingLeft), r.top + f.clientTop + parseFloat(s.paddingTop)];",
+                ref)
+            dx, dy = dx + x, dy + y
+        sx, sy = self.driver.execute_script("return [window.scrollX, window.scrollY];")
+        for ref in self.frames:
+            self.driver.switch_to.frame(ref)
+        return dx + sx, dy + sy
 
     # ---------- 도우미 ----------
     def _sub(self, text: str) -> str:
@@ -198,7 +278,7 @@ class Runner:
         if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target):
             return target
         if not self.base_url:
-            raise ValueError(f"상대 주소 {target}인데 기준 주소(.side url 또는 --base-url)가 없음")
+            raise ValueError(f"상대 주소 {target}인데 기준 주소(시작 주소, .side url 또는 --base-url)가 없음")
         return urljoin(self.base_url.rstrip("/") + "/", target.lstrip("/"))
 
     def _check(self, actual, expected, what: str) -> str:
@@ -208,7 +288,7 @@ class Runner:
 
     # ---------- 명령 ----------
     def _execute(self, cmd: Command, target: str, value: str, snap) -> str | None:
-        if cmd.name == "echo":
+        if cmd.name in ("echo", "capture"):
             return snap.label if snap is not None else target
         handler = COMMANDS.get(cmd.name)
         if handler is None:
@@ -229,6 +309,19 @@ class Runner:
 
     def c_open(self, cmd, target, value):
         self.driver.get(self._url(target))
+        self.frames = []
+
+    def c_go_back(self, cmd, target, value):
+        self.driver.back()
+        self.frames = []
+
+    def c_go_forward(self, cmd, target, value):
+        self.driver.forward()
+        self.frames = []
+
+    def c_refresh(self, cmd, target, value):
+        self.driver.refresh()
+        self.frames = []
 
     def c_set_window_size(self, cmd, target, value):
         width, _, height = target.lower().partition("x")
@@ -297,6 +390,20 @@ class Runner:
         self._wait(float(value or self.timeout * 1000) / 1000).until(
             lambda d: (lambda e: e and e[0].is_enabled() and e[0].get_attribute("readonly") is None)(d.find_elements(by, sel)))
 
+    def c_wait_text(self, cmd, target, value):
+        """요소 글에 value가 들어갈 때까지(쿼리 결과가 나올 때까지) 기다린다. 최대 timeout초."""
+        by, sel = locator.parse(target)
+
+        def ready(driver):
+            found = driver.find_elements(by, sel)
+            return bool(found) and value in found[0].text
+
+        try:
+            self._wait().until(ready)
+        except TimeoutException:
+            raise TimeoutException(f"{self.timeout:g}초 안에 글 {value!r}이 나오지 않음: {target}") from None
+        return f"글에 {value!r} 있음"
+
     def c_text(self, cmd, target, value):
         return self._check(self._find(target, cmd.targets).text, value, "글")
 
@@ -363,12 +470,18 @@ class Runner:
         switch = self.driver.switch_to
         if target == "relative=top":
             switch.default_content()
+            self.frames = []
         elif target == "relative=parent":
             switch.parent_frame()
+            self.frames = self.frames[:-1]
         elif target.startswith("index="):
-            switch.frame(int(target.split("=", 1)[1]))
+            index = int(target.split("=", 1)[1])
+            switch.frame(index)
+            self.frames.append(index)
         else:
-            switch.frame(self._find(target, cmd.targets))
+            element = self._find(target, cmd.targets)
+            switch.frame(element)
+            self.frames.append(element)
 
     def c_select_window(self, cmd, target, value):
         handles = self.driver.window_handles
@@ -381,9 +494,15 @@ class Runner:
         else:
             handle = target
         self.driver.switch_to.window(handle)
+        self.frames = []
 
     def c_close(self, cmd, target, value):
         self.driver.close()
+
+    def c_save_excel(self, cmd, target, value):
+        count = len(self.pending)
+        sheet = self.save_evidence(target or self.vars.get("table") or "증적", value)
+        return f"증적 시트 {sheet}에 캡처 {count}장"
 
     def _alert(self):
         try:
@@ -411,6 +530,9 @@ def _both(name: str, method) -> dict:
 
 COMMANDS = {
     "open": Runner.c_open,
+    "goBack": Runner.c_go_back,
+    "goForward": Runner.c_go_forward,
+    "refresh": Runner.c_refresh,
     "setWindowSize": Runner.c_set_window_size,
     "click": Runner.c_click,
     "clickAt": Runner.c_click,
@@ -430,6 +552,7 @@ COMMANDS = {
     "waitForElementNotPresent": Runner.c_wait_not_present,
     "waitForElementNotVisible": Runner.c_wait_not_visible,
     "waitForElementEditable": Runner.c_wait_editable,
+    "waitForText": Runner.c_wait_text,
     **_both("Text", Runner.c_text),
     **_both("NotText", Runner.c_not_text),
     **_both("Title", Runner.c_title),
@@ -453,4 +576,6 @@ COMMANDS = {
     "selectFrame": Runner.c_select_frame,
     "selectWindow": Runner.c_select_window,
     "close": Runner.c_close,
+    "saveExcel": Runner.c_save_excel,
 }
+ALL_COMMANDS = sorted([*COMMANDS, "echo", "capture"], key=str.lower)

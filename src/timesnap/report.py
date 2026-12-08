@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 09:36
+# 수정일시: 2026-12-08 10:11
 """실행 결과를 엑셀(.xlsx)로 저장한다. 엑셀이 깔려 있지 않아도 된다(openpyxl).
 
 - 요약 시트: 실행 정보(프로젝트, .side 파일, 브라우저, 시각, 캡처 모드)와 테스트별 결과 표(시트로 가는 링크).
@@ -6,8 +6,8 @@
   붙이고, 한 단계에 캡처가 여럿이면 다음 줄에 이어 붙인다. 이미지는 가로 IMAGE_WIDTH 픽셀에 맞춰 줄이고, 세로로 긴
   캡처(표 등)는 여러 줄에 걸쳐 놓아 다음 단계와 겹치지 않게 한다.
 
-증적 엑셀(append_evidence, 테이블 반복): 테이블마다 시트 하나(시트 이름 = 테이블 이름)에 그 테이블에서 찍은 캡처를
-찍은 순서대로 설명과 함께 위에서 아래로 붙인다(건수 → truncate → 건수면 3장). 파일이 없으면 만들고 있으면 시트를 더한다.
+증적 엑셀(add_evidence_sheet): saveExcel 명령(없으면 항목이 끝날 때)마다 시트 하나에 그때까지 모은 캡처를 찍은 순서대로
+설명과 함께 위에서 아래로 붙인다(건수 → truncate → 건수면 3장). 파일이 없으면 만들고 있으면 시트를 더한다.
 같은 이름 시트가 이미 있으면 지우지 않고 이름 뒤에 ~2, ~3을 붙인다.
 """
 from __future__ import annotations
@@ -22,14 +22,14 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from PIL import Image
 
-from timesnap.runner import FAIL, PASS, SKIP, TestResult
+from timesnap.runner import FAIL, PASS, SKIP, STOP, Shot, TestResult, overall
 
 IMAGE_WIDTH = 520                 # 엑셀에 붙일 때 가로 픽셀
 EVIDENCE_WIDTH = 900              # 증적 엑셀에 붙일 때 가로 픽셀
 MAX_ROW_POINTS = 409              # 엑셀 한 줄 최대 높이(포인트)
 PX_TO_POINTS = 0.75
 HEADER_FILL = PatternFill("solid", fgColor="F2F2F2")
-COLORS = {PASS: "2E7D32", FAIL: "C62828", SKIP: "757575"}
+COLORS = {PASS: "2E7D32", FAIL: "C62828", SKIP: "757575", STOP: "E65100"}
 STEP_HEADERS = ("번호", "시각", "명령", "대상", "값", "결과", "메시지", "캡처")
 STEP_WIDTHS = (6, 10, 18, 36, 22, 8, 36, IMAGE_WIDTH / 7 + 2)
 SUMMARY_HEADERS = ("번호", "테스트", "결과", "단계", "성공", "실패", "건너뜀", "캡처", "시작", "걸린 시간(초)", "시트")
@@ -138,26 +138,27 @@ def _write_test(ws, result: TestResult) -> None:
             row = _place_image(ws, row, image_column, shot.path)
 
 
-def append_evidence(path: Path, table: str, results: list[TestResult]) -> str:
-    """증적 엑셀에 테이블 시트 하나를 더하고 저장한다. 시트 이름을 돌려준다."""
+def add_evidence_sheet(path: Path, name: str, title: str, results: list[TestResult], shots: list[Shot]) -> str:
+    """증적 엑셀에 시트 하나를 더하고 저장한다(파일이 없으면 만듦). 실제로 쓴 시트 이름을 돌려준다."""
     if path.exists():
         workbook = load_workbook(path)
     else:
         workbook = Workbook()
         workbook.remove(workbook.active)
-    name = _evidence_name(table, workbook.sheetnames)
-    ws = workbook.create_sheet(name)
+    sheet = _evidence_name(name, workbook.sheetnames)
+    ws = workbook.create_sheet(sheet)
     started = min((r.started for r in results), default=datetime.now())
-    status = FAIL if any(r.status == FAIL for r in results) else PASS
-    ws.cell(row=1, column=1, value=f"테이블 {table}").font = Font(bold=True, size=13)
+    ws.cell(row=1, column=1, value=title).font = Font(bold=True, size=13)
     ws.cell(row=2, column=1, value=f"실행 {started:%Y-%m-%d %H:%M:%S}").font = Font(bold=True)
-    _status_cell(ws.cell(row=2, column=4), status)
+    _status_cell(ws.cell(row=2, column=4), overall(results))
     row = 3
     for step in (s for r in results for s in r.steps if s.status == FAIL):
         ws.cell(row=row, column=1, value=f"실패: {step.command} {step.target} - {step.message}").font = Font(color=COLORS[FAIL])
         row += 1
+    if any(r.stopped for r in results):
+        ws.cell(row=row, column=1, value="멈춤: 중간에 멈춰 남은 단계는 하지 않음").font = Font(color=COLORS[STOP])
+        row += 1
     row += 1
-    shots = [shot for r in results for s in r.steps for shot in s.shots]
     for index, shot in enumerate(shots, 1):
         ws.cell(row=row, column=1, value=f"{index}. {shot.label}").font = Font(bold=True)
         row = _place_image(ws, row + 1, "A", shot.path, EVIDENCE_WIDTH) + 1
@@ -165,7 +166,7 @@ def append_evidence(path: Path, table: str, results: list[TestResult]) -> str:
         ws.cell(row=row, column=1, value="캡처 없음")
     path.parent.mkdir(parents=True, exist_ok=True)
     workbook.save(path)
-    return name
+    return sheet
 
 
 def _evidence_name(table: str, existing: list[str]) -> str:

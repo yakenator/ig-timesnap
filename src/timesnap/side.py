@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 09:15
+# 수정일시: 2026-12-08 10:11
 """셀레늄 IDE 프로젝트 파일(.side, JSON) 읽기.
 
 .side 구조(셀레늄 IDE 3·4): {"name", "url", "tests": [{"id", "name", "commands": [{"command", "target", "targets",
@@ -48,7 +48,7 @@ class Project:
     path: Path
 
 
-def _command(raw: dict) -> Command:
+def parse_command(raw: dict) -> Command:
     targets = []
     for item in raw.get("targets") or []:
         locator = item[0] if isinstance(item, (list, tuple)) and item else item
@@ -66,7 +66,7 @@ def load(path: str | Path) -> Project:
     if not isinstance(data, dict) or "tests" not in data:
         raise ValueError(f"셀레늄 IDE 프로젝트 파일(.side)이 아님: {path}")
     tests = [Test(id=str(t.get("id") or t.get("name")), name=str(t.get("name") or "test"),
-                  commands=[_command(c) for c in t.get("commands") or []]) for t in data["tests"]]
+                  commands=[parse_command(c) for c in t.get("commands") or []]) for t in data["tests"]]
     suites = {str(s.get("name") or "suite"): [str(i) for i in s.get("tests") or []] for s in data.get("suites") or []}
     return Project(name=str(data.get("name") or path.stem), url=str(data.get("url") or ""), tests=tests,
                    suites=suites, path=path)

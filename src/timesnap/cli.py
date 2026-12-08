@@ -1,64 +1,85 @@
-# 수정일시: 2026-12-08 09:36
-"""명령줄. timesnap run <파일.side> …, timesnap list <파일.side>.
+# 수정일시: 2026-12-08 10:46
+"""명령줄과 실행 흐름. 화면(gui.py)도 실행은 여기 execute를 쓴다.
 
-실행 파일(.exe) 위에 .side 파일을 끌어다 놓으면 기본값(엣지, 캡처 all)으로 run과 같게 돈다.
-끝나면 결과 폴더(캡처 PNG와 엑셀)를 알려 준다. 모든 테스트가 성공이면 0, 실패가 있으면 1, 입력·준비 오류는 2로 끝난다.
+  timesnap                         화면(녹화·편집·실행)
+  timesnap gui [파일]              화면, 파일(.json 시나리오·.side)을 연 채로
+  timesnap run <파일> …            실행
+  timesnap list <파일.side>        테스트·묶음 목록
+실행 파일 위에 .json·.side를 끌어다 놓으면 그 파일을 연 화면이 뜬다.
 
-테이블 반복(--tables): --setup 테스트를 한 번 돌린 뒤(접속·화면 이동), 테이블마다 --each 테스트를 ${table}에 테이블
-이름을 넣어 돌리고, 그 테이블에서 찍은 snap 캡처를 증적 엑셀(--excel)의 테이블 시트 하나에 붙여 바로 저장한다.
-준비 테스트가 실패하면 테이블 반복을 하지 않는다. 한 테이블이 실패해도 다음 테이블로 간다.
+실행 흐름
+- 시나리오(.json): 준비 단계를 한 번, 그다음 테이블마다 '테이블마다' 단계를 ${table}에 테이블 이름을 넣어 돈다.
+  테이블 목록(--tables)이 없으면 '테이블마다' 단계를 한 번 돈다.
+- .side + --tables: --setup 테스트를 한 번, 테이블마다 --each 테스트.
+- .side만: 고른 테스트(--suite, --test, 없으면 전부)를 차례로.
+- 캡처는 모아 두었다가 saveExcel 단계에서 증적 엑셀 시트로 붙인다. 테이블이 끝났을 때 아직 안 붙인 캡처가 있으면
+  테이블 이름 시트로 붙인다(saveExcel 단계가 없을 때, 실패·멈춤으로 saveExcel까지 못 갔을 때).
+- 준비 단계가 실패하면 테이블 반복을 하지 않는다. 한 테이블이 실패해도 다음 테이블로 간다.
+- ${password}: 녹화 때 비밀번호 칸은 값 대신 ${password}로 남는다. 실행할 때 화면에서 묻거나 TIMESNAP_PASSWORD 환경변수로 준다.
+끝 코드: 모두 성공 0, 실패·멈춤이 있으면 1, 입력·준비 오류 2.
 """
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from timesnap import __version__, report, side
+from timesnap import __version__, report, scenario, side
 from timesnap.capture import parse_snap
-from timesnap.runner import CAPTURE_MODES, FAIL, PASS, SKIP, Runner, TestResult
+from timesnap.runner import CAPTURE_MODES, FAIL, PASS, SKIP, STOP, Runner, TestResult, overall
 
 EPILOG = """예:
-  timesnap run 로그인.side
+  timesnap                                             화면
+  timesnap run 증적.json --tables tables.txt --excel D:\\증적\\truncate.xlsx
   timesnap run 업무.side --suite 일상점검 --browser chrome --capture snap
-  timesnap run 업무.side --test 조회 --test 등록 --out D:\\증적 --driver C:\\tools\\msedgedriver.exe
-  timesnap run 쿼리.side --setup 준비 --each 테이블 --tables tables.txt --excel D:\\증적\\truncate.xlsx
+  timesnap run 쿼리.side --setup 준비 --each 테이블 --tables tables.txt
   timesnap list 업무.side
 
-캡처 지정(셀레늄 IDE에서 echo 명령의 대상, 또는 아무 명령의 설명(comment)에 적음):
-  snap                     보이는 화면
-  snap page                페이지 전체
-  snap css=table.result    그 노드만(화면보다 큰 표도 한 장, 크롬·엣지)
-  snap css=#msg & css=#grid  여러 노드를 감싸는 영역 한 장
-  snap region=0,200,800,400  페이지 좌표 영역(x,y,너비,높이)
+테이블 목록 파일: 한 줄에 테이블 하나(빈 줄과 # 뒤는 무시). 쉼표로 이어 바로 줘도 됨(--tables TB_A,TB_B).
+캡처 지정: capture 단계(대상 = 찾기 표현, 여러 개는 ' & '로, page, region=x,y,너비,높이, 빈 칸은 보이는 화면),
+           또는 echo 대상·명령 설명에 'snap …'
 """
 
 
+@dataclass
+class Outcome:
+    code: int
+    out_dir: Path | None = None
+    excel: Path | None = None
+    log_xlsx: Path | None = None
+    stopped: bool = False
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="timesnap", description="셀레늄 IDE로 녹화한 .side를 실행하며 화면을 캡처해 엑셀로 저장",
+    parser = argparse.ArgumentParser(prog="timesnap", description="웹 화면 절차를 녹화·실행하며 부분 캡처를 엑셀에 저장",
                                      epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", action="version", version=f"ig-timesnap {__version__}")
     sub = parser.add_subparsers(dest="action", required=True)
-    run = sub.add_parser("run", help=".side 실행, 캡처, 엑셀 저장", epilog=EPILOG,
+    gui = sub.add_parser("gui", help="화면(녹화·편집·실행)")
+    gui.add_argument("file", nargs="?", help="열 시나리오(.json) 또는 .side")
+    run = sub.add_parser("run", help="실행, 캡처, 엑셀 저장", epilog=EPILOG,
                          formatter_class=argparse.RawDescriptionHelpFormatter)
-    run.add_argument("side", help="셀레늄 IDE 프로젝트 파일(.side)")
-    run.add_argument("--suite", help="돌릴 묶음(suite) 이름. 없으면 모든 테스트")
-    run.add_argument("--test", action="append", help="돌릴 테스트 이름(여러 번 줄 수 있음). --suite보다 먼저")
-    run.add_argument("--tables", help="테이블 반복: 쉼표로 이은 테이블 이름, 또는 한 줄에 하나씩 적은 파일(# 뒤는 설명)")
-    run.add_argument("--setup", action="append", help="테이블 반복 전에 한 번 돌릴 테스트(여러 번 줄 수 있음). 예: 접속·화면 이동")
-    run.add_argument("--each", action="append", help="테이블마다 돌릴 테스트(여러 번 줄 수 있음). 테스트 안에서 ${table}로 테이블 이름을 씀")
-    run.add_argument("--excel", help="증적 엑셀. 없으면 만들고 있으면 테이블 시트를 더함(기본 결과 폴더의 <프로젝트>_증적.xlsx)")
+    run.add_argument("side", metavar="file", help="시나리오(.json) 또는 셀레늄 IDE 프로젝트(.side)")
+    run.add_argument("--tables", help="테이블 목록 파일(한 줄에 하나) 또는 쉼표로 이은 이름")
+    run.add_argument("--excel", help="증적 엑셀. 없으면 만들고 있으면 시트를 더함(기본 결과 폴더의 <이름>_증적_<시각>.xlsx)")
+    run.add_argument("--suite", help=".side: 돌릴 묶음(suite) 이름")
+    run.add_argument("--test", action="append", help=".side: 돌릴 테스트 이름(여러 번 줄 수 있음)")
+    run.add_argument("--setup", action="append", help=".side + --tables: 처음 한 번 돌릴 테스트")
+    run.add_argument("--each", action="append", help=".side + --tables: 테이블마다 돌릴 테스트(${table})")
     run.add_argument("--browser", choices=("edge", "chrome"), default="edge", help="브라우저(기본 edge)")
     run.add_argument("--driver", help="드라이버 실행 파일 경로(msedgedriver.exe·chromedriver.exe)")
+    run.add_argument("--profile", help="브라우저 프로필 폴더(로그인 유지). 'default'면 사용자 폴더의 .ig-timesnap 아래")
     run.add_argument("--headless", action="store_true", help="브라우저 창을 띄우지 않고 실행")
     run.add_argument("--window", help="창 크기 예: 1920x1080")
-    run.add_argument("--base-url", help="상대 주소의 기준. 없으면 .side의 url")
+    run.add_argument("--base-url", help="상대 주소의 기준. 없으면 파일의 url")
     run.add_argument("--capture", choices=CAPTURE_MODES,
-                     help="all = 단계마다 + snap, snap = snap 지정과 실패 단계만, none = 캡처 안 함"
-                          "(기본 all, 테이블 반복은 snap)")
-    run.add_argument("--timeout", type=float, default=10.0, help="요소를 기다리는 최대 초(기본 10)")
-    run.add_argument("--out", help="결과 폴더. 없으면 지금 폴더에 timesnap_<프로젝트>_<시각>")
+                     help="all = 단계마다 + 캡처 지정, snap = 캡처 지정과 실패 단계만, none = 캡처 안 함"
+                          "(기본: .side만 all, 그 밖 snap)")
+    run.add_argument("--timeout", type=float, default=10.0, help="요소·글을 기다리는 최대 초(기본 10)")
+    run.add_argument("--out", help="결과 폴더. 없으면 지금 폴더에 timesnap_<이름>_<시각>")
     lister = sub.add_parser("list", help=".side의 묶음·테스트 목록")
     lister.add_argument("side")
     return parser
@@ -77,15 +98,17 @@ def _list(args) -> int:
     return 0
 
 
-def _tables(text: str) -> list[str]:
-    """쉼표 목록이나 파일(한 줄에 하나, 빈 줄과 # 뒤는 무시)에서 테이블 이름."""
-    path = Path(text)
-    if path.is_file():
-        lines = path.read_text(encoding="utf-8-sig").splitlines()
-        names = [line.split("#", 1)[0].strip() for line in lines]
-    else:
-        names = [part.strip() for part in text.split(",")]
+def parse_tables(text: str) -> list[str]:
+    """한 줄에 하나(쉼표로 여럿도 됨), 빈 줄과 # 뒤는 무시."""
+    names = []
+    for line in text.splitlines():
+        names += [part.strip() for part in line.split("#", 1)[0].split(",")]
     return [name for name in names if name]
+
+
+def _tables(arg: str) -> list[str]:
+    path = Path(arg)
+    return parse_tables(path.read_text(encoding="utf-8-sig") if path.is_file() else arg)
 
 
 def _check_writable(path: Path) -> None:
@@ -98,112 +121,162 @@ def _check_writable(path: Path) -> None:
             raise ValueError(f"증적 엑셀을 쓸 수 없음(엑셀에서 열려 있으면 닫으세요): {path}") from None
 
 
-def _run_tables(runner: Runner, setup, each, tables: list[str], excel: Path) -> list[TestResult]:
+def _flush(runner: Runner, sheet: str, results: list[TestResult], log) -> str | None:
+    if not runner.pending or runner.excel_path is None:
+        runner.pending = []
+        return None
+    return runner.save_evidence(sheet, sheet, results)
+
+
+def _run_items(runner: Runner, setup, each, items: list[dict], variables: dict, log) -> list[TestResult]:
     results: list[TestResult] = []
-    no, variables = 0, {}
+    no = 0
+    setup_results = []
     for test in setup:
+        if runner.stop_requested:
+            break
         no += 1
         result = runner.run_test(no, test, variables)
-        results.append(result)
+        setup_results.append(result)
         variables = dict(runner.vars)
         if result.status == FAIL:
-            print(f"[오류] 준비 테스트 {test.name} 실패로 테이블 반복을 하지 않음", file=sys.stderr)
-            return results
-    for index, table in enumerate(tables, 1):
-        print(f"[테이블 {index}/{len(tables)}] {table}")
-        table_results = []
+            break
+    results += setup_results
+    try:
+        _flush(runner, "준비", setup_results, log)
+    except PermissionError:
+        log(f"[오류] 증적 엑셀 저장 실패(엑셀에서 열려 있으면 닫으세요): {runner.excel_path}")
+        return results
+    if setup_results and overall(setup_results) == FAIL:
+        log("[오류] 준비 단계 실패로 테이블 반복을 하지 않음")
+        return results
+    for index, item in enumerate(items, 1):
+        if runner.stop_requested:
+            log(f"멈춤: 남은 테이블 {len(items) - index + 1}개는 하지 않음")
+            break
+        label = item.get("table") or ""
+        log(f"[테이블 {index}/{len(items)}] {label or '(테이블 없음)'}")
+        item_results = []
         for test in each:
+            if runner.stop_requested:
+                break
             no += 1
-            table_results.append(runner.run_test(no, test, {**variables, "table": table}, table))
-        results.extend(table_results)
+            item_results.append(runner.run_test(no, test, {**variables, **item}, label or None))
+        results += item_results
         try:
-            sheet = report.append_evidence(excel, table, table_results)
+            sheet = _flush(runner, label or "증적", item_results, log)
         except PermissionError:
-            print(f"[오류] 증적 엑셀 저장 실패(엑셀에서 열려 있으면 닫으세요): {excel}. 남은 테이블은 하지 않음",
-                  file=sys.stderr)
-            return results
-        status = FAIL if any(r.status == FAIL for r in table_results) else PASS
-        print(f"  {status} {table} → 증적 시트 {sheet}")
+            log(f"[오류] 증적 엑셀 저장 실패(엑셀에서 열려 있으면 닫으세요): {runner.excel_path}. 남은 테이블은 하지 않음")
+            break
+        log(f"  {overall(item_results)} {label}{f' → 증적 시트 {sheet}' if sheet else ''}")
     return results
 
 
-def _run(args) -> int:
+def execute(args, log=print, on_runner=None) -> Outcome:
+    """실행 하나. log는 진행 기록을 받을 함수, on_runner는 만든 Runner를 받을 함수(화면의 멈춤 단추용)."""
     from timesnap import driver as drivers
 
-    project = side.load(args.side)
-    table_mode = bool(args.tables)
-    if table_mode:
-        if not args.each:
-            raise ValueError("--tables에는 --each(테이블마다 돌릴 테스트)가 필요함")
-        setup = side.select_tests(project, names=args.setup) if args.setup else []
-        each = side.select_tests(project, names=args.each)
-        tables = _tables(args.tables)
-        if not tables:
-            raise ValueError(f"테이블 목록이 비어 있음: {args.tables}")
-        tests = setup + each
+    variables = {}
+    password = getattr(args, "password", None) or os.environ.get("TIMESNAP_PASSWORD")
+    if password:
+        variables["password"] = password
+    if isinstance(args.tables, (list, tuple)):                  # 화면은 목록으로 준다
+        tables = [str(t) for t in args.tables]
     else:
-        if args.setup or args.each or args.excel:
-            raise ValueError("--setup·--each·--excel은 --tables와 함께 씀")
-        tests = side.select_tests(project, args.suite, args.test)
-    if not tests:
-        print("[오류] 돌릴 테스트가 없음", file=sys.stderr)
-        return 2
-    capture_mode = args.capture or ("snap" if table_mode else "all")
+        tables = _tables(args.tables) if args.tables else []
+    if scenario.is_scenario(args.side):
+        sc = scenario.load(args.side)
+        name, url = sc.name, sc.url
+        setup = [sc.setup_test()] if any(c.enabled for c in sc.setup) else []
+        each = [sc.each_test()] if any(c.enabled for c in sc.each) else []
+        if not setup and not each:
+            raise ValueError(f"시나리오에 단계가 없음: {args.side}")
+        items, tests = [{"table": t} for t in tables] or [{}], []
+    else:
+        project = side.load(args.side)
+        name, url = project.name, project.url
+        if tables:
+            if not args.each:
+                raise ValueError("--tables에는 --each(테이블마다 돌릴 테스트)가 필요함")
+            setup = side.select_tests(project, names=args.setup) if args.setup else []
+            each = side.select_tests(project, names=args.each)
+            items, tests = [{"table": t} for t in tables], []
+        else:
+            if args.setup or args.each:
+                raise ValueError("--setup·--each는 --tables와 함께 씀")
+            setup, each, items = [], [], []
+            tests = side.select_tests(project, args.suite, args.test)
+            if not tests:
+                raise ValueError("돌릴 테스트가 없음")
+    item_mode = bool(items)
+    capture_mode = args.capture or ("snap" if item_mode else "all")
     started = datetime.now()
-    out_dir = Path(args.out) if args.out else Path.cwd() / f"timesnap_{project.name}_{started:%Y%m%d_%H%M%S}"
-    excel = None
-    if table_mode:
-        excel = Path(args.excel).resolve() if args.excel else report.default_path(out_dir, project.name + "_증적", started)
+    out_dir = Path(args.out) if args.out else Path.cwd() / f"timesnap_{name}_{started:%Y%m%d_%H%M%S}"
+    excel = Path(args.excel).resolve() if args.excel else (
+        report.default_path(out_dir, name + "_증적", started) if item_mode else None)
+    if excel is not None:
         _check_writable(excel)
-        print(f"ig-timesnap {__version__}  프로젝트 {project.name}  테이블 {len(tables)}개  준비 {len(setup)}개"
-              f"  테이블마다 {len(each)}개  브라우저 {args.browser}  캡처 {capture_mode}")
+    if item_mode:
+        log(f"ig-timesnap {__version__}  {name}  테이블 {len(tables) or '없음'}  브라우저 {args.browser}  캡처 {capture_mode}")
     else:
-        print(f"ig-timesnap {__version__}  프로젝트 {project.name}  테스트 {len(tests)}개  브라우저 {args.browser}"
-              f"  캡처 {capture_mode}")
+        log(f"ig-timesnap {__version__}  {name}  테스트 {len(tests)}개  브라우저 {args.browser}  캡처 {capture_mode}")
+    profile = drivers.default_profile(args.browser) if args.profile == "default" else args.profile
     try:
-        web, driver_used = drivers.create(args.browser, args.driver, args.headless, args.window)
+        web, driver_used = drivers.create(args.browser, args.driver, args.headless, args.window, profile)
     except Exception as exc:
-        print(f"[오류] 브라우저를 띄우지 못함: {type(exc).__name__}: {exc}", file=sys.stderr)
-        print("       브라우저 버전에 맞는 드라이버를 --driver로 주거나 실행 파일 옆에 두세요", file=sys.stderr)
-        return 2
-    runner = Runner(web, args.base_url or project.url, out_dir, capture_mode, args.timeout)
+        log(f"[오류] 브라우저를 띄우지 못함: {type(exc).__name__}: {exc}")
+        log("       브라우저 버전에 맞는 드라이버를 지정하거나 실행 파일 옆에 두세요. 같은 프로필 브라우저가 열려 있으면 닫으세요")
+        return Outcome(2)
+    runner = Runner(web, args.base_url or url, out_dir, capture_mode, args.timeout, log=log, excel_path=excel)
+    if on_runner:
+        on_runner(runner)
     try:
-        results = _run_tables(runner, setup, each, tables, excel) if table_mode else runner.run(tests)
+        results = _run_items(runner, setup, each, items, variables, log) if item_mode else runner.run(tests)
     finally:
-        web.quit()
+        try:
+            web.quit()
+        except Exception:
+            pass
     ended = datetime.now()
-    info = [("프로젝트", project.name), (".side 파일", str(Path(args.side).resolve())), ("기준 주소", args.base_url or project.url),
+    info = [("이름", name), ("파일", str(Path(args.side).resolve())), ("기준 주소", args.base_url or url),
             ("브라우저", f"{args.browser}{' (headless)' if args.headless else ''}"), ("드라이버", driver_used),
             ("캡처 모드", capture_mode), ("시작", f"{started:%Y-%m-%d %H:%M:%S}"), ("끝", f"{ended:%Y-%m-%d %H:%M:%S}")]
-    if table_mode:
-        info += [("테이블", ", ".join(tables)), ("증적 엑셀", str(excel))]
-    xlsx = report.write(report.default_path(out_dir, project.name, started), project.name, results, info)
-    failed = [r for r in results if r.status == FAIL]
+    if item_mode:
+        info += [("테이블", ", ".join(tables) or "(없음)"), ("증적 엑셀", str(excel))]
+    log_xlsx = report.write(report.default_path(out_dir, name, started), name, results, info)
     for r in results:
-        print(f"  {r.status:<4} {r.name}  (성공 {r.count(PASS)}, 실패 {r.count(FAIL)}, 건너뜀 {r.count(SKIP)})")
-    if excel is not None:
-        print(f"증적 엑셀 {excel}")
-    print(f"실행 기록 엑셀 {xlsx}")
-    print(f"캡처 {out_dir / 'screenshots'}")
-    return 1 if failed else 0
+        log(f"  {r.status:<4} {r.name}  (성공 {r.count(PASS)}, 실패 {r.count(FAIL)}, 건너뜀 {r.count(SKIP)})")
+    if excel is not None and excel.exists():
+        log(f"증적 엑셀 {excel}")
+    log(f"실행 기록 엑셀 {log_xlsx}")
+    log(f"캡처 {out_dir / 'screenshots'}")
+    status = overall(results) if results else FAIL
+    if runner.stop_requested:
+        log("멈춤 요청으로 중간에 멈춤")
+    return Outcome(1 if status in (FAIL, STOP) or runner.stop_requested else 0, out_dir,
+                   excel if excel is not None and excel.exists() else None, log_xlsx, runner.stop_requested)
+
+
+def _gui(path: str | None) -> int:
+    try:
+        from timesnap import gui
+    except ImportError as exc:
+        print(f"[오류] 화면을 띄울 수 없음({exc}). 명령줄로 쓰세요: timesnap -h", file=sys.stderr)
+        return 2
+    return gui.main(path)
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    frozen = getattr(sys, "frozen", False)
-    dropped = len(argv) == 1 and argv[0].lower().endswith(".side")
-    if dropped:                                     # 실행 파일 위에 .side를 끌어다 놓은 경우
-        argv = ["run", argv[0]]
-    if frozen and not argv:
-        _parser().print_help()
-        input("\nEnter 키를 누르면 닫힙니다")
-        return 2
+    if not argv or (len(argv) == 1 and argv[0].lower().endswith((".side", ".json"))):
+        return _gui(argv[0] if argv else None)        # 더블클릭, 파일 끌어다 놓기
     args = _parser().parse_args(argv)
     try:
-        code = _list(args) if args.action == "list" else _run(args)
+        if args.action == "gui":
+            return _gui(args.file)
+        if args.action == "list":
+            return _list(args)
+        return execute(args).code
     except (ValueError, FileNotFoundError) as exc:
         print(f"[오류] {exc}", file=sys.stderr)
-        code = 2
-    if frozen and dropped:
-        input("\nEnter 키를 누르면 닫힙니다")
-    return code
+        return 2
