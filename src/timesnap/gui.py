@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 14:15
+# 수정일시: 2026-12-08 16:15
 """화면: 녹화·편집·실행(tkinter).
 
 - 파일: 시나리오(.json) 새로·열기·저장, 셀레늄 IDE .side 가져오기(준비·테이블마다 테스트를 고름).
@@ -134,19 +134,20 @@ class App:
         self.btn_record = ttk.Button(rec, text="녹화 시작", command=self.toggle_record)
         self.btn_record.pack(side="left", padx=4)
         ttk.Checkbutton(rec, text="시간 자동", variable=self.auto_wait_var).pack(side="left", padx=(2, 0))
-        self.rec_label = tk.Label(rec, text="", width=18, anchor="w")
-        self.rec_label.pack(side="left", padx=(4, 10))
-        ttk.Label(rec, text="주소").pack(side="left")
-        address = ttk.Entry(rec, textvariable=self.address_var, width=26)
-        address.pack(side="left", padx=4)
+        self.rec_label = tk.Label(rec, text="", width=12, anchor="w")
+        self.rec_label.pack(side="left", padx=(4, 6))
+        address_label = ttk.Label(rec, text="주소")
+        address = ttk.Entry(rec, textvariable=self.address_var, width=12)
         address.bind("<Return>", lambda e: self.go())
         self.rec_buttons = [self.btn_record]
         for text, command in (("이동", self.go), ("뒤로", lambda: self._rec(lambda r: r.back())),
                               ("앞으로", lambda: self._rec(lambda r: r.forward())),
                               ("새로고침", lambda: self._rec(lambda r: r.refresh()))):
-            button = ttk.Button(rec, text=text, command=command, width=len(text) + 3)
-            button.pack(side="left", padx=1)
-            self.rec_buttons.append(button)
+            self.rec_buttons.append(ttk.Button(rec, text=text, command=command, width=0))
+        for button in reversed(self.rec_buttons[1:]):     # 단추를 먼저 자리 잡고, 창이 좁으면 주소 칸이 줄어듦
+            button.pack(side="right", padx=(2, 0))
+        address_label.pack(side="left")
+        address.pack(side="left", fill="x", expand=True, padx=(4, 2))
         line = ttk.Frame(frame)
         line.pack(fill="x", pady=(4, 0))
         ttk.Label(line, text="캡처").pack(side="left")
@@ -169,7 +170,6 @@ class App:
         pane.add(right, weight=1)
 
         self.notebook = ttk.Notebook(left)
-        self.notebook.pack(fill="both", expand=True)
         self.trees: dict[str, ttk.Treeview] = {}
         for key, title in TABS:
             frame = ttk.Frame(self.notebook)
@@ -189,17 +189,21 @@ class App:
         self.notebook.bind("<<NotebookTabChanged>>", lambda e: self._load_editor(self._key()))
 
         steps = ttk.Frame(left, padding=(0, 6, 0, 2))
-        steps.pack(fill="x")
-        for text, command in (("단계 더하기", self.add_step), ("지우기", self.delete_steps), ("위로", lambda: self.move(-1)),
-                              ("아래로", lambda: self.move(1)), ("켜기·끄기", self.toggle_steps),
-                              ("찾아 바꾸기", self.find_replace)):
-            ttk.Button(steps, text=text, command=command).pack(side="left", padx=(0, 4))
-        self.btn_test = ttk.Button(steps, text="고른 단계 시험", command=self.test_steps)
-        self.btn_test.pack(side="left", padx=(12, 0))
+        buttons = [ttk.Button(steps, text=text, command=command, width=0)
+                   for text, command in (("단계 더하기", self.add_step), ("지우기", self.delete_steps),
+                                         ("위로", lambda: self.move(-1)), ("아래로", lambda: self.move(1)),
+                                         ("켜기·끄기", self.toggle_steps), ("찾아 바꾸기", self.find_replace))]
+        self.btn_test = ttk.Button(steps, text="고른 단계 시험", command=self.test_steps, width=0)
+        buttons.append(self.btn_test)
+        for column, button in enumerate(buttons):        # 글 폭만큼 잡고 남는 폭은 고르게 나눔
+            button.grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 2, 0))
+            steps.columnconfigure(column, weight=1)
         self.rec_buttons.append(self.btn_test)
 
         editor = ttk.LabelFrame(left, text="고른 단계", padding=(8, 4))
-        editor.pack(fill="x")
+        editor.pack(side="bottom", fill="x")            # 아래 칸부터 자리 잡고, 창이 낮으면 단계 표가 줄어듦
+        steps.pack(side="bottom", fill="x")
+        self.notebook.pack(fill="both", expand=True)
         editor.columnconfigure(3, weight=1)
         ttk.Label(editor, text="명령").grid(row=0, column=0, sticky="w")
         self.ed_command = ttk.Combobox(editor, values=ALL_COMMANDS, width=26)
@@ -218,33 +222,35 @@ class App:
             widget.bind("<Return>", lambda e: self.apply_edit())
         self.ed_value.bind("<Control-Return>", lambda e: (self.apply_edit(), "break")[1])
 
+        status = ttk.Label(right, textvariable=self.status_var, padding=(0, 6, 0, 0), wraplength=360)
+        status.pack(side="bottom", fill="x")           # 아래 칸부터 자리 잡고, 창이 낮으면 테이블 목록이 줄어듦
         tables = ttk.LabelFrame(right, text="테이블 목록(한 줄에 하나)", padding=(6, 4))
-        tables.pack(fill="both", expand=True)
         top = ttk.Frame(tables)
         top.pack(fill="x")
         ttk.Button(top, text="파일 열기", command=self.load_tables).pack(side="left")
         self.tables_count = ttk.Label(top, text="")
         self.tables_count.pack(side="left", padx=8)
-        self.tables_text = tk.Text(tables, height=12, width=32, undo=True)
+        self.tables_text = tk.Text(tables, height=12, width=48, undo=True)    # 오른쪽 칸 폭(실행 단추 두 칸)이 이 폭으로 잡힘
         self.tables_text.pack(fill="both", expand=True, pady=(4, 0))
         self.tables_text.bind("<<Modified>>", self._tables_modified)
 
-        excel = ttk.LabelFrame(right, text="증적 엑셀(엑셀 저장마다 한 줄: 엑셀 글·캡처를 열 이름 칸에, 있으면 아래에 더함)", padding=(6, 4))
-        excel.pack(fill="x", pady=(6, 0))
-        ttk.Entry(excel, textvariable=self.excel_var).pack(side="left", fill="x", expand=True)
-        ttk.Button(excel, text="찾기", command=self.pick_excel).pack(side="left", padx=(4, 0))
+        excel = ttk.LabelFrame(right, text="증적 엑셀(있으면 아래 줄에 더함)", padding=(6, 4))
+        excel_entry = ttk.Entry(excel, textvariable=self.excel_var, width=10)
+        ttk.Button(excel, text="찾기", command=self.pick_excel, width=0).pack(side="right", padx=(4, 0))
+        excel_entry.pack(side="left", fill="x", expand=True)
 
         run = ttk.Frame(right, padding=(0, 8, 0, 0))
-        run.pack(fill="x")
-        self.btn_run = ttk.Button(run, text="실행", command=self.run)
-        self.btn_run.pack(side="left")
-        self.btn_stop = ttk.Button(run, text="멈춤", command=self.stop_run)
-        self.btn_stop.pack(side="left", padx=4)
-        self.btn_excel = ttk.Button(run, text="증적 엑셀 열기", command=lambda: self._open_result("excel"))
-        self.btn_excel.pack(side="left", padx=(12, 4))
-        self.btn_folder = ttk.Button(run, text="결과 폴더 열기", command=lambda: self._open_result("folder"))
-        self.btn_folder.pack(side="left")
-        ttk.Label(right, textvariable=self.status_var, padding=(0, 6, 0, 0), wraplength=360).pack(fill="x")
+        self.btn_run = ttk.Button(run, text="실행", command=self.run, width=0)
+        self.btn_stop = ttk.Button(run, text="멈춤", command=self.stop_run, width=0)
+        self.btn_excel = ttk.Button(run, text="증적 엑셀 열기", command=lambda: self._open_result("excel"), width=0)
+        self.btn_folder = ttk.Button(run, text="결과 폴더 열기", command=lambda: self._open_result("folder"), width=0)
+        run.columnconfigure((0, 1), weight=1, uniform="run")     # 두 줄 두 칸, 같은 폭
+        for index, button in enumerate((self.btn_run, self.btn_stop, self.btn_excel, self.btn_folder)):
+            button.grid(row=index // 2, column=index % 2, sticky="ew", padx=(0, 2) if index % 2 == 0 else (2, 0),
+                        pady=(0, 0) if index < 2 else (4, 0))
+        run.pack(side="bottom", fill="x")
+        excel.pack(side="bottom", fill="x", pady=(6, 0))
+        tables.pack(fill="both", expand=True)
 
         logs = ttk.LabelFrame(vertical, text="진행 기록", padding=(6, 4))
         vertical.add(logs, weight=1)
