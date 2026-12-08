@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 12:12
+# 수정일시: 2026-12-08 13:30
 """녹화. 화면(gui.py)이 띄운 브라우저에서 사람이 한 동작을 단계(셀레늄 IDE 명령)로 받는다. 엣지·크롬만.
 
 브라우저 쪽: 녹화 스크립트(RECORDER_JS)를 새로 열리는 모든 문서(CDP Page.addScriptToEvaluateOnNewDocument)와 지금 문서에
@@ -21,6 +21,7 @@ listener는 녹화 스레드에서 불리므로 화면은 큐로 받아 화면 �
 | 창 닫기 | close(페이지가 스스로 닫은 것으로 보이면 빼고), selectWindow(돌아간 창) |
 | 주소창 입력·브라우저의 뒤로·앞으로·새로고침 | open·goBack·goForward·refresh. 동작 뒤 3초 안의 페이지 이동은 그 동작 때문으로 보고 뺀다 |
 | 캡처 고르기(요소·여러 요소·끌어서 영역) | capture 찾기 표현 / 표현 & 표현 / region=x,y,너비,높이 |
+| 앞 단계 뒤 1초 넘게 걸린 동작(auto_wait) | 그 앞에 pause 걸린 밀리초(0.1초 단위). 입력은 치기 시작한 때까지, 이동 뒤는 페이지가 뜬 뒤부터 |
 
 찾기 표현 순서: id(자동 생성으로 보이는 id는 뒤로) → data-testid·aria-label·name·placeholder·title → 링크·버튼 글 →
 css 경로 → xpath 위치. 첫 표현이 대상, 나머지는 targets(실행 때 첫 표현이 없으면 차례로 본다).
@@ -43,6 +44,7 @@ from timesnap.side import Command
 INTERVAL = 0.15                 # 큐를 비우는 간격(초)
 NAV_AFTER_ACTION_MS = 3000      # 동작 뒤 이 안의 페이지 이동은 녹화하지 않음
 SUPPRESS_MS = 1500              # 파이썬이 한 이동·스크립트 설치 뒤 이 안의 페이지 이동은 녹화하지 않음
+AUTO_WAIT_MIN_MS = 1000         # 앞 단계에서 이만큼 넘게 걸린 동작 앞에 pause(걸린 시간)를 넣음
 LOG_MARK = "__ts:"              # 콘솔 기록에서 녹화 동작을 알아보는 머리
 PICK_MODES = ("element", "multi", "region")
 ACTIONS = {"click": "click", "dblclick": "doubleClick", "type": "type", "keys": "sendKeys", "select": "select",
@@ -52,7 +54,8 @@ CLOSED_WORDS = ("invalid session", "disconnected", "not reachable", "no such win
 
 RECORDER_JS = r"""function (fromNewDoc) {
   if (window.__ts) return;
-  const S = window.__ts = { pick: null, picked: [], hover: null, depth: 0, region: null, recorded: new WeakMap(), lastKeys: 0 };
+  const S = window.__ts = { pick: null, picked: [], hover: null, depth: 0, region: null, recorded: new WeakMap(),
+                            started: new WeakMap(), lastKeys: 0 };
   const TOP = window === window.top;
   const KEY = '__ts_queue';
   const HTML_NS = 'http://www.w3.org/1999/xhtml';
@@ -195,9 +198,11 @@ RECORDER_JS = r"""function (fromNewDoc) {
     const ed = editableOf(el);
     if (!ed) return;
     const v = valueOf(ed);
+    const t0 = S.started.get(ed) || 0;
+    S.started.delete(ed);
     if (S.recorded.has(ed) && S.recorded.get(ed) === v) return;
     S.recorded.set(ed, v);
-    emit({ kind: 'type', targets: locate(ed), value: isPassword(ed) ? '${password}' : v });
+    emit({ kind: 'type', targets: locate(ed), value: isPassword(ed) ? '${password}' : v, t0: t0 });
   }
 
   // ---------- 캡처 고르기 ----------
@@ -411,6 +416,10 @@ RECORDER_JS = r"""function (fromNewDoc) {
     const ed = editableOf(e.target);
     if (ed) S.recorded.set(ed, valueOf(ed));
   }, true);
+  window.addEventListener('input', function (e) {
+    const ed = editableOf(e.target);
+    if (ed && !S.started.has(ed)) S.started.set(ed, Date.now());       // 입력을 시작한 때(기다림 계산용)
+  }, true);
   window.addEventListener('focusout', function (e) { if (!S.pick) flush(e.target); }, true);
   window.addEventListener('change', function (e) {
     if (S.pick) return;
@@ -458,6 +467,7 @@ class Recorder:
         self.driver_used = ""
         self.recording = False
         self.picking = False
+        self.auto_wait = True               # 동작 사이에 걸린 시간을 pause로 넣음
         self.window_count = 0               # 새 창 이름 winN의 마지막 번호(화면이 이미 쓴 번호로 맞춰 둘 수 있음)
         self.frame_path: list[str] = []     # 녹화한 단계 기준으로 지금 들어가 있는 프레임
         self._lock = threading.RLock()
@@ -475,6 +485,7 @@ class Recorder:
         self._last_action: tuple[Command, str, float] | None = None  # (단계, 창, time.monotonic())
         self._recent_clicks: list[tuple[Command, float]] = []
         self._last_added: Command | None = None
+        self._last_step_t = 0.0                                     # 마지막으로 녹화한 단계가 끝난 때(ms, 0 = 없음)
         with self._lock:
             self._current = self._first = driver.current_window_handle
             self._known = set(driver.window_handles)
@@ -540,6 +551,7 @@ class Recorder:
         with self._lock:
             self._drain_quietly()                     # 바꾸기 전 동작은 바꾸기 전 상태로 처리
             self.recording = bool(on)
+            self._last_step_t = 0.0                   # 녹화를 켠 뒤 첫 동작 앞에는 기다림을 넣지 않음
 
     def navigate(self, url: str, record: bool | None = None, target: str | None = None) -> None:
         """url로 이동. 단계에는 target(화면에 적은 그대로, 상대 주소일 수 있음)을 남긴다."""
@@ -711,31 +723,45 @@ class Recorder:
         if not frames:
             self._seen(event.get("url") or "")
         if kind == "capture":
+            self._wait_before(t)
             self._frames(frames)
             self._add(Command("capture", str(event.get("target") or "")))
+            self._last_step_t = t
             return
         name = ACTIONS.get(kind)
         locators = [str(pair[0]) for pair in event.get("targets") or [] if pair]
         if not self.recording or not name or not locators:
             return
-        self._frames(frames)
         value = str(event.get("value") or "")
         last = self._last_added
         if name == "type" and last is not None and last.command == "type" and last.target == locators[0]:
             last.value = value                        # 같은 칸을 다시 고친 것은 한 단계로
             self._notify("change", last)
+            self._last_step_t = t
             return
+        self._wait_before(float(event.get("t0") or t) if name == "type" else t)   # 입력은 치기 시작한 때까지
+        self._frames(frames)
         if name == "doubleClick":
             for command, at in self._recent_clicks:
                 if command.target == locators[0] and t - at < 1000:
                     self._notify("remove", command)
             self._recent_clicks = []
         command = self._add(Command(name, locators[0], value, targets=locators))
+        self._last_step_t = t
         if name == "click":
             self._recent_clicks = [(c, at) for c, at in self._recent_clicks if t - at < 1000] + [(command, t)]
         if name != "type":
             self._last_action_t = t
             self._last_action = (command, self._current, time.monotonic())
+
+    def _wait_before(self, start: float) -> None:
+        """앞 단계가 끝난 뒤 이 동작을 시작하기까지 걸린 시간을 pause로 넣는다. 실행이 사람보다 빨라 생기는 실패를 막는다."""
+        if not (self.recording and self.auto_wait and self._last_step_t):
+            return
+        gap = start - self._last_step_t
+        if gap >= AUTO_WAIT_MIN_MS:
+            ms = int(round(gap / 100.0)) * 100
+            self._add(Command("pause", str(ms), comment=f"{ms / 1000:g}초 기다림(녹화)"))
 
     def _frames(self, frames: list[str]) -> None:
         if frames == self.frame_path:
@@ -780,6 +806,7 @@ class Recorder:
             self._seen(url)                           # 페이지 스크립트가 옮긴 것
             return
         self._add(command)
+        self._last_step_t = t
         self.frame_path = []
 
     def _hist(self) -> dict:
@@ -811,6 +838,7 @@ class Recorder:
             history["urls"][history["index"]] = url
         if self.recording if record is None else record:
             self._add(command)
+            self._last_step_t = _now_ms()             # 이동은 페이지가 다 뜬 뒤부터 잼
 
     def _move(self, action, name: str, step: int, record: bool | None) -> None:
         with self._lock:
@@ -887,4 +915,5 @@ class Recorder:
         except WebDriverException:
             pass
         self._suppress_until = _now_ms() + SUPPRESS_MS
+        self._last_step_t = 0.0                       # 시험한 동안은 기다림으로 세지 않음
         self.frame_path = []

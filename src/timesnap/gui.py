@@ -1,9 +1,10 @@
-# 수정일시: 2026-12-08 12:24
+# 수정일시: 2026-12-08 13:30
 """화면: 녹화·편집·실행(tkinter).
 
 - 파일: 시나리오(.json) 새로·열기·저장, 셀레늄 IDE .side 가져오기(준비·테이블마다 테스트를 고름).
 - 녹화: 브라우저를 띄우고(시작 주소로), 녹화를 켜면 브라우저에서 한 동작이 지금 탭의 고른 단계 아래에 들어간다.
-  주소 이동·뒤로·앞으로·새로고침 단추, 캡처 고르기(요소·여러 요소·끌어서 영역), 엑셀 저장 단계 넣기.
+  주소 이동·뒤로·앞으로·새로고침 단추, 캡처 고르기(요소·여러 요소·끌어서 영역), 시간지연·엑셀 저장 단계 넣기.
+  '시간 자동'(기본 켬)이면 앞 단계 뒤 1초 넘게 걸린 동작 앞에 걸린 시간만큼 pause를 넣는다.
 - 편집: 탭 둘(준비 = 한 번, 테이블마다 = ${table}). 단계 표에서 고르고 아래 칸에서 고쳐 '적용'. 더하기·지우기·위로·아래로·
   켜기·끄기(끈 단계는 실행 안 함)·찾아 바꾸기(예: 녹화 때 쓴 테이블 이름 → ${table})·고른 단계 시험(녹화 브라우저에서).
 - 실행: 테이블 목록(한 줄에 하나)만큼 '테이블마다' 단계를 돌며 캡처를 증적 엑셀에 붙인다(cli.execute를 따로 스레드로).
@@ -81,6 +82,7 @@ class App:
         self.driver_var = tk.StringVar()
         self.profile_var = tk.BooleanVar(value=True)
         self.timeout_var = tk.StringVar(value="10")
+        self.auto_wait_var = tk.BooleanVar(value=True)
         self.excel_var = tk.StringVar()
         self.address_var = tk.StringVar()
         self.pick_var = tk.StringVar()
@@ -89,6 +91,7 @@ class App:
         for var in (self.name_var, self.url_var, self.browser_var, self.driver_var, self.profile_var, self.timeout_var,
                     self.excel_var):
             var.trace_add("write", lambda *_: self._changed())
+        self.auto_wait_var.trace_add("write", lambda *_: self._apply_auto_wait())
         root.protocol("WM_DELETE_WINDOW", self.quit)
         root.after(POLL_MS, self._pump)
         self._apply(Scenario(), None)
@@ -128,6 +131,7 @@ class App:
         self.btn_browser.pack(side="left")
         self.btn_record = ttk.Button(rec, text="녹화 시작", command=self.toggle_record)
         self.btn_record.pack(side="left", padx=4)
+        ttk.Checkbutton(rec, text="시간 자동", variable=self.auto_wait_var).pack(side="left", padx=(2, 0))
         self.rec_label = tk.Label(rec, text="", width=18, anchor="w")
         self.rec_label.pack(side="left", padx=(4, 10))
         ttk.Label(rec, text="주소").pack(side="left")
@@ -148,6 +152,7 @@ class App:
             button.pack(side="left", padx=1)
             self.rec_buttons.append(button)
         ttk.Separator(rec, orient="vertical").pack(side="left", fill="y", padx=10)
+        ttk.Button(rec, text="시간지연 넣기", command=self.add_pause).pack(side="left", padx=(0, 2))
         ttk.Button(rec, text="엑셀 저장 넣기", command=self.add_save_excel).pack(side="left")
         ttk.Label(root, textvariable=self.pick_var, foreground="#1565c0", padding=(12, 0)).pack(fill="x")
 
@@ -438,6 +443,15 @@ class App:
         self._refresh(key, selected)
         self._changed()
 
+    def add_pause(self) -> None:
+        seconds = simpledialog.askfloat("시간지연", "몇 초 기다릴까요?", initialvalue=3, minvalue=0.1, maxvalue=3600,
+                                        parent=self.root)
+        if seconds is None:
+            return
+        ms = int(round(seconds * 1000))
+        self._insert(Command("pause", str(ms), comment=f"{seconds:g}초 기다림"))
+        self.log(f"시간지연 단계를 넣음: {seconds:g}초(pause {ms}, 대상 = 밀리초)")
+
     def add_save_excel(self) -> None:
         self._insert(Command("saveExcel"))
         self.log("엑셀 저장 단계를 넣음: 대상 = 시트 이름(비우면 테이블 이름), 값 = 시트 제목")
@@ -689,6 +703,7 @@ class App:
             self._spawn(recorder.stop)
             return
         self.recorder = recorder
+        self._apply_auto_wait()
         self.log(f"브라우저 열림({recorder.driver_used}). '녹화 시작'을 누르고 브라우저에서 동작하세요")
         if url and not any(c.enabled and c.name == "open" for c in self.steps["setup"]):
             self.steps["setup"].insert(0, Command("open", url))
@@ -696,6 +711,10 @@ class App:
             self._changed()
             self.log("준비 첫 단계에 시작 주소 open을 넣음")
         self._controls()
+
+    def _apply_auto_wait(self) -> None:
+        if self.recorder is not None:
+            self.recorder.auto_wait = bool(self.auto_wait_var.get())
 
     def _detach_browser(self) -> Recorder | None:
         recorder, self.recorder, self.rec_token, self.recording = self.recorder, None, None, False
