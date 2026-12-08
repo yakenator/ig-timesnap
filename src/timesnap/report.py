@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 10:11
+# 수정일시: 2026-12-08 13:40
 """실행 결과를 엑셀(.xlsx)로 저장한다. 엑셀이 깔려 있지 않아도 된다(openpyxl).
 
 - 요약 시트: 실행 정보(프로젝트, .side 파일, 브라우저, 시각, 캡처 모드)와 테스트별 결과 표(시트로 가는 링크).
@@ -6,9 +6,10 @@
   붙이고, 한 단계에 캡처가 여럿이면 다음 줄에 이어 붙인다. 이미지는 가로 IMAGE_WIDTH 픽셀에 맞춰 줄이고, 세로로 긴
   캡처(표 등)는 여러 줄에 걸쳐 놓아 다음 단계와 겹치지 않게 한다.
 
-증적 엑셀(add_evidence_sheet): saveExcel 명령(없으면 항목이 끝날 때)마다 시트 하나에 그때까지 모은 캡처를 찍은 순서대로
-설명과 함께 위에서 아래로 붙인다(건수 → truncate → 건수면 3장). 파일이 없으면 만들고 있으면 시트를 더한다.
-같은 이름 시트가 이미 있으면 지우지 않고 이름 뒤에 ~2, ~3을 붙인다.
+증적 엑셀(add_evidence_row): '증적' 시트 하나에 saveExcel 명령(없으면 항목이 끝날 때)마다 한 줄. A칸 = 테이블명,
+B칸부터 그때까지 모은 캡처(capture·snap 지정만, 실패 화면은 빼고)를 찍은 순서대로 한 칸에 한 장(건수 → truncate → 건수면 B·C·D).
+첫 줄은 머리(EVIDENCE_HEADERS: 테이블명·삭제 전·삭제 명령·삭제 후, 넘는 칸은 캡처 n).
+캡처는 가로 EVIDENCE_WIDTH, 세로 한 줄 최대 높이에 맞춰 비율대로 줄인다. 파일이 없으면 만들고, 있으면 그 아래 줄에 더한다.
 """
 from __future__ import annotations
 
@@ -22,12 +23,15 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from PIL import Image
 
-from timesnap.runner import FAIL, PASS, SKIP, STOP, Shot, TestResult, overall
+from timesnap.runner import FAIL, PASS, SKIP, STOP, Shot, TestResult
 
 IMAGE_WIDTH = 520                 # 엑셀에 붙일 때 가로 픽셀
-EVIDENCE_WIDTH = 900              # 증적 엑셀에 붙일 때 가로 픽셀
 MAX_ROW_POINTS = 409              # 엑셀 한 줄 최대 높이(포인트)
 PX_TO_POINTS = 0.75
+EVIDENCE_SHEET = "증적"
+EVIDENCE_HEADERS = ("테이블명", "삭제 전", "삭제 명령", "삭제 후")   # 넘는 캡처 칸은 "캡처 n"
+EVIDENCE_WIDTH = 900              # 증적 엑셀 캡처 최대 가로 픽셀
+EVIDENCE_HEIGHT = int((MAX_ROW_POINTS - 6) / PX_TO_POINTS)    # 한 줄에 들어가는 최대 세로 픽셀(넘으면 비율대로 줄임)
 HEADER_FILL = PatternFill("solid", fgColor="F2F2F2")
 COLORS = {PASS: "2E7D32", FAIL: "C62828", SKIP: "757575", STOP: "E65100"}
 STEP_HEADERS = ("번호", "시각", "명령", "대상", "값", "결과", "메시지", "캡처")
@@ -138,44 +142,39 @@ def _write_test(ws, result: TestResult) -> None:
             row = _place_image(ws, row, image_column, shot.path)
 
 
-def add_evidence_sheet(path: Path, name: str, title: str, results: list[TestResult], shots: list[Shot]) -> str:
-    """증적 엑셀에 시트 하나를 더하고 저장한다(파일이 없으면 만듦). 실제로 쓴 시트 이름을 돌려준다."""
+def add_evidence_row(path: Path, name: str, shots: list[Shot]) -> int:
+    """증적 엑셀 '증적' 시트에 한 줄을 더하고 저장한다(파일·시트가 없으면 만듦). 쓴 줄 번호를 돌려준다."""
     if path.exists():
         workbook = load_workbook(path)
     else:
         workbook = Workbook()
         workbook.remove(workbook.active)
-    sheet = _evidence_name(name, workbook.sheetnames)
-    ws = workbook.create_sheet(sheet)
-    started = min((r.started for r in results), default=datetime.now())
-    ws.cell(row=1, column=1, value=title).font = Font(bold=True, size=13)
-    ws.cell(row=2, column=1, value=f"실행 {started:%Y-%m-%d %H:%M:%S}").font = Font(bold=True)
-    _status_cell(ws.cell(row=2, column=4), overall(results))
-    row = 3
-    for step in (s for r in results for s in r.steps if s.status == FAIL):
-        ws.cell(row=row, column=1, value=f"실패: {step.command} {step.target} - {step.message}").font = Font(color=COLORS[FAIL])
-        row += 1
-    if any(r.stopped for r in results):
-        ws.cell(row=row, column=1, value="멈춤: 중간에 멈춰 남은 단계는 하지 않음").font = Font(color=COLORS[STOP])
-        row += 1
-    row += 1
-    for index, shot in enumerate(shots, 1):
-        ws.cell(row=row, column=1, value=f"{index}. {shot.label}").font = Font(bold=True)
-        row = _place_image(ws, row + 1, "A", shot.path, EVIDENCE_WIDTH) + 1
-    if not shots:
-        ws.cell(row=row, column=1, value="캡처 없음")
+    if EVIDENCE_SHEET in workbook.sheetnames:
+        ws = workbook[EVIDENCE_SHEET]
+    else:
+        ws = workbook.create_sheet(EVIDENCE_SHEET, 0)
+        ws.freeze_panes = "B2"
+        ws.column_dimensions["A"].width = 24
+    columns = max(len(shots), ws.max_column - 1)
+    _header(ws, 1, [EVIDENCE_HEADERS[i] if i < len(EVIDENCE_HEADERS) else f"캡처 {i}" for i in range(columns + 1)])
+    row = ws.max_row + 1
+    ws.cell(row=row, column=1, value=name).alignment = Alignment(vertical="center", wrap_text=True)
+    tallest = 0
+    for column, shot in enumerate(shots, 2):
+        with Image.open(shot.path) as image:
+            width, height = image.size
+        scale = min(1.0, EVIDENCE_WIDTH / width, EVIDENCE_HEIGHT / height) if width and height else 1.0
+        picture = XLImage(str(shot.path))
+        picture.width, picture.height = max(1, int(width * scale)), max(1, int(height * scale))
+        letter = get_column_letter(column)
+        ws.add_image(picture, f"{letter}{row}")
+        ws.column_dimensions[letter].width = max(ws.column_dimensions[letter].width or 0, picture.width / 7 + 2)
+        tallest = max(tallest, picture.height)
+    if tallest:
+        ws.row_dimensions[row].height = min(MAX_ROW_POINTS, tallest * PX_TO_POINTS + 6)
     path.parent.mkdir(parents=True, exist_ok=True)
     workbook.save(path)
-    return sheet
-
-
-def _evidence_name(table: str, existing: list[str]) -> str:
-    base = re.sub(r"[\[\]:*?/\\]", "_", table)[:31] or "table"
-    candidate, n = base, 2
-    while candidate in existing:
-        candidate = f"{base[:28]}~{n}"
-        n += 1
-    return candidate
+    return row
 
 
 def default_path(out_dir: Path, project_name: str, started: datetime) -> Path:

@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 10:11
+# 수정일시: 2026-12-08 13:40
 """명령 실행기. 테스트마다 명령을 차례로 실행하고 단계마다 화면을 캡처한다.
 
 - 실패 처리는 셀레늄 IDE와 같다. assert*나 일반 명령이 실패하면 그 테스트를 멈추고 다음 테스트로 간다. verify*는 실패로
@@ -6,7 +6,7 @@
 - 캡처 모드(capture): all = 단계마다 보이는 화면 + snap 지정, snap = snap 지정과 실패 단계만, none = 캡처하지 않음.
 - 캡처 지정: capture 명령(대상 = 찾기 표현·page·region=…, 빈 칸은 보이는 화면), echo 대상 'snap …', 명령 설명 'snap …'.
   값(value)은 캡처 설명으로 엑셀에 적는다.
-- 찍은 캡처는 증적 엑셀에 붙이기 전까지 모아 두고(pending), saveExcel 명령이 그때까지 모은 캡처를 시트 하나에 붙인다.
+- 찍은 캡처는 증적 엑셀에 붙이기 전까지 모아 두고(pending), saveExcel 명령이 그때까지 모은 캡처를 한 줄로 붙인다(첫 칸 테이블명).
 - 변수: store* 명령이 담은 값을 ${이름}으로 쓴다. sendKeys·type 값의 ${KEY_ENTER} 같은 키 이름은 키로 바꾼다.
   항목 반복에서는 테스트를 시작할 때 ${table}에 테이블 이름을 넣는다.
 - type은 칸을 비우고(clear, 그다음 전체 선택 후 지우기) 입력한다. 쿼리 편집기(코드 편집기)처럼 clear가 안 먹는 칸도 비워진다.
@@ -49,6 +49,7 @@ class CheckFailed(AssertionError):
 class Shot:
     path: Path
     label: str
+    evidence: bool = True           # 증적 엑셀에 붙임(capture·snap 지정). 실패·보이는 화면 자동 캡처는 실행 기록에만
 
 
 @dataclass
@@ -146,7 +147,7 @@ class Runner:
             step = StepResult(no=step_no, command=cmd.name, target=cmd.target, value=cmd.value, status=status,
                               message=message, at=at, seconds=round(time.monotonic() - started, 3))
             step.shots = self._shots(cmd, step, snap, shot_dir, value)
-            self.pending.extend(step.shots)
+            self.pending.extend(s for s in step.shots if s.evidence)
             result.steps.append(step)
             self.log(f"  {step_no:>3} {status:<4} {cmd.name} {cmd.target} {('- ' + message) if message else ''}".rstrip())
             if stop:
@@ -155,16 +156,14 @@ class Runner:
         result.ended = datetime.now()
         return result
 
-    def save_evidence(self, sheet: str, title: str = "", results: list[TestResult] | None = None) -> str:
-        """모아 둔 캡처를 증적 엑셀 시트 하나에 붙이고 비운다. 시트 이름을 돌려준다."""
+    def save_evidence(self, name: str) -> int:
+        """모아 둔 캡처를 증적 엑셀에 한 줄(첫 칸 name, 다음 칸부터 캡처)로 붙이고 비운다. 쓴 줄 번호를 돌려준다."""
         from timesnap import report
 
         if self.excel_path is None:
             raise ValueError("증적 엑셀 경로가 없음")
         shots, self.pending = self.pending, []
-        if results is None:
-            results = [self.current] if self.current else []
-        return report.add_evidence_sheet(self.excel_path, sheet, title or sheet, results, shots)
+        return report.add_evidence_row(self.excel_path, name, shots)
 
     # ---------- 캡처 ----------
     @staticmethod
@@ -180,14 +179,14 @@ class Runner:
             return []
         specs = []
         if snap is not None and step.status == PASS:
-            specs.append((snap, value or snap.label))
+            specs.append((snap, value or snap.label, True))
         elif self.capture_mode == "all" or step.status == FAIL:
-            specs.append((capture.SnapSpec("viewport"), "실패 화면" if step.status == FAIL else "보이는 화면"))
+            specs.append((capture.SnapSpec("viewport"), "실패 화면" if step.status == FAIL else "보이는 화면", False))
         comment_snap = capture.parse_snap(cmd.comment) if step.status == PASS else None
         if comment_snap is not None:
-            specs.append((comment_snap, comment_snap.label))
+            specs.append((comment_snap, comment_snap.label, True))
         shots = []
-        for index, (spec, label) in enumerate(specs, 1):
+        for index, (spec, label, evidence) in enumerate(specs, 1):
             try:
                 png = self._take(spec)
             except Exception as exc:
@@ -196,7 +195,7 @@ class Runner:
             shot_dir.mkdir(parents=True, exist_ok=True)
             path = shot_dir / f"{step.no:03d}_{_safe(cmd.name, 20)}{'' if index == 1 else f'_{index}'}.png"
             path.write_bytes(png)
-            shots.append(Shot(path=path, label=label))
+            shots.append(Shot(path=path, label=label, evidence=evidence))
         return shots
 
     def _take(self, spec: capture.SnapSpec) -> bytes:
@@ -501,8 +500,8 @@ class Runner:
 
     def c_save_excel(self, cmd, target, value):
         count = len(self.pending)
-        sheet = self.save_evidence(target or self.vars.get("table") or "증적", value)
-        return f"증적 시트 {sheet}에 캡처 {count}장"
+        row = self.save_evidence(target or self.vars.get("table") or (self.current.name if self.current else ""))
+        return f"증적 {row}행에 캡처 {count}장"
 
     def _alert(self):
         try:

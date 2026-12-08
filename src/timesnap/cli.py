@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 10:46
+# 수정일시: 2026-12-08 13:40
 """명령줄과 실행 흐름. 화면(gui.py)도 실행은 여기 execute를 쓴다.
 
   timesnap                         화면(녹화·편집·실행)
@@ -12,8 +12,8 @@
   테이블 목록(--tables)이 없으면 '테이블마다' 단계를 한 번 돈다.
 - .side + --tables: --setup 테스트를 한 번, 테이블마다 --each 테스트.
 - .side만: 고른 테스트(--suite, --test, 없으면 전부)를 차례로.
-- 캡처는 모아 두었다가 saveExcel 단계에서 증적 엑셀 시트로 붙인다. 테이블이 끝났을 때 아직 안 붙인 캡처가 있으면
-  테이블 이름 시트로 붙인다(saveExcel 단계가 없을 때, 실패·멈춤으로 saveExcel까지 못 갔을 때).
+- 캡처는 모아 두었다가 saveExcel 단계에서 증적 엑셀 한 줄(A칸 테이블명, B칸부터 캡처)로 붙인다. 테이블이 끝났을 때 아직 안 붙인
+  캡처가 있으면 그 테이블 이름으로 한 줄을 붙인다(saveExcel 단계가 없을 때, 실패·멈춤으로 saveExcel까지 못 갔을 때).
 - 준비 단계가 실패하면 테이블 반복을 하지 않는다. 한 테이블이 실패해도 다음 테이블로 간다.
 - ${password}: 녹화 때 비밀번호 칸은 값 대신 ${password}로 남는다. 실행할 때 화면에서 묻거나 TIMESNAP_PASSWORD 환경변수로 준다.
 끝 코드: 모두 성공 0, 실패·멈춤이 있으면 1, 입력·준비 오류 2.
@@ -64,7 +64,7 @@ def _parser() -> argparse.ArgumentParser:
                          formatter_class=argparse.RawDescriptionHelpFormatter)
     run.add_argument("side", metavar="file", help="시나리오(.json) 또는 셀레늄 IDE 프로젝트(.side)")
     run.add_argument("--tables", help="테이블 목록 파일(한 줄에 하나) 또는 쉼표로 이은 이름")
-    run.add_argument("--excel", help="증적 엑셀. 없으면 만들고 있으면 시트를 더함(기본 결과 폴더의 <이름>_증적_<시각>.xlsx)")
+    run.add_argument("--excel", help="증적 엑셀. 없으면 만들고 있으면 아래 줄에 더함(기본 결과 폴더의 <이름>_증적_<시각>.xlsx)")
     run.add_argument("--suite", help=".side: 돌릴 묶음(suite) 이름")
     run.add_argument("--test", action="append", help=".side: 돌릴 테스트 이름(여러 번 줄 수 있음)")
     run.add_argument("--setup", action="append", help=".side + --tables: 처음 한 번 돌릴 테스트")
@@ -121,11 +121,11 @@ def _check_writable(path: Path) -> None:
             raise ValueError(f"증적 엑셀을 쓸 수 없음(엑셀에서 열려 있으면 닫으세요): {path}") from None
 
 
-def _flush(runner: Runner, sheet: str, results: list[TestResult], log) -> str | None:
+def _flush(runner: Runner, name: str) -> int | None:
     if not runner.pending or runner.excel_path is None:
         runner.pending = []
         return None
-    return runner.save_evidence(sheet, sheet, results)
+    return runner.save_evidence(name)
 
 
 def _run_items(runner: Runner, setup, each, items: list[dict], variables: dict, log) -> list[TestResult]:
@@ -143,7 +143,7 @@ def _run_items(runner: Runner, setup, each, items: list[dict], variables: dict, 
             break
     results += setup_results
     try:
-        _flush(runner, "준비", setup_results, log)
+        _flush(runner, "준비")
     except PermissionError:
         log(f"[오류] 증적 엑셀 저장 실패(엑셀에서 열려 있으면 닫으세요): {runner.excel_path}")
         return results
@@ -164,11 +164,11 @@ def _run_items(runner: Runner, setup, each, items: list[dict], variables: dict, 
             item_results.append(runner.run_test(no, test, {**variables, **item}, label or None))
         results += item_results
         try:
-            sheet = _flush(runner, label or "증적", item_results, log)
+            row = _flush(runner, label)
         except PermissionError:
             log(f"[오류] 증적 엑셀 저장 실패(엑셀에서 열려 있으면 닫으세요): {runner.excel_path}. 남은 테이블은 하지 않음")
             break
-        log(f"  {overall(item_results)} {label}{f' → 증적 시트 {sheet}' if sheet else ''}")
+        log(f"  {overall(item_results)} {label}{f' → 증적 {row}행' if row else ''}")
     return results
 
 

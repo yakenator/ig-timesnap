@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 13:30
+# 수정일시: 2026-12-08 13:40
 """화면: 녹화·편집·실행(tkinter).
 
 - 파일: 시나리오(.json) 새로·열기·저장, 셀레늄 IDE .side 가져오기(준비·테이블마다 테스트를 고름).
@@ -125,8 +125,10 @@ class App:
         ttk.Label(row, text="기다림(초)").pack(side="left", padx=(14, 4))
         ttk.Spinbox(row, from_=1, to=600, textvariable=self.timeout_var, width=5).pack(side="left")
 
-        rec = ttk.LabelFrame(root, text="녹화", padding=(8, 4))
-        rec.pack(fill="x", padx=8, pady=(2, 4))
+        frame = ttk.LabelFrame(root, text="녹화", padding=(8, 4))
+        frame.pack(fill="x", padx=8, pady=(2, 4))
+        rec = ttk.Frame(frame)
+        rec.pack(fill="x")
         self.btn_browser = ttk.Button(rec, text="브라우저 열기", command=self.toggle_browser)
         self.btn_browser.pack(side="left")
         self.btn_record = ttk.Button(rec, text="녹화 시작", command=self.toggle_record)
@@ -145,15 +147,16 @@ class App:
             button = ttk.Button(rec, text=text, command=command, width=len(text) + 3)
             button.pack(side="left", padx=1)
             self.rec_buttons.append(button)
-        ttk.Separator(rec, orient="vertical").pack(side="left", fill="y", padx=10)
-        ttk.Label(rec, text="캡처").pack(side="left")
+        line = ttk.Frame(frame)
+        line.pack(fill="x", pady=(4, 0))
+        ttk.Label(line, text="캡처").pack(side="left")
         for text, mode in (("요소", "element"), ("여러 요소", "multi"), ("영역", "region"), ("고르기 끝", "done")):
-            button = ttk.Button(rec, text=text, command=lambda m=mode: self.pick(m), width=len(text) + 3)
+            button = ttk.Button(line, text=text, command=lambda m=mode: self.pick(m), width=len(text) + 3)
             button.pack(side="left", padx=1)
             self.rec_buttons.append(button)
-        ttk.Separator(rec, orient="vertical").pack(side="left", fill="y", padx=10)
-        ttk.Button(rec, text="시간지연 넣기", command=self.add_pause).pack(side="left", padx=(0, 2))
-        ttk.Button(rec, text="엑셀 저장 넣기", command=self.add_save_excel).pack(side="left")
+        ttk.Separator(line, orient="vertical").pack(side="left", fill="y", padx=10)
+        ttk.Button(line, text="시간지연 넣기", command=self.add_pause).pack(side="left", padx=(0, 2))
+        ttk.Button(line, text="엑셀 저장 넣기", command=self.add_save_excel).pack(side="left")
         ttk.Label(root, textvariable=self.pick_var, foreground="#1565c0", padding=(12, 0)).pack(fill="x")
 
         vertical = ttk.PanedWindow(root, orient="vertical")
@@ -225,7 +228,7 @@ class App:
         self.tables_text.pack(fill="both", expand=True, pady=(4, 0))
         self.tables_text.bind("<<Modified>>", self._tables_modified)
 
-        excel = ttk.LabelFrame(right, text="증적 엑셀(없으면 만들고 있으면 시트를 더함)", padding=(6, 4))
+        excel = ttk.LabelFrame(right, text="증적 엑셀(테이블마다 한 줄: 테이블명·캡처, 있으면 아래에 더함)", padding=(6, 4))
         excel.pack(fill="x", pady=(6, 0))
         ttk.Entry(excel, textvariable=self.excel_var).pack(side="left", fill="x", expand=True)
         ttk.Button(excel, text="찾기", command=self.pick_excel).pack(side="left", padx=(4, 0))
@@ -454,7 +457,7 @@ class App:
 
     def add_save_excel(self) -> None:
         self._insert(Command("saveExcel"))
-        self.log("엑셀 저장 단계를 넣음: 대상 = 시트 이름(비우면 테이블 이름), 값 = 시트 제목")
+        self.log("엑셀 저장 단계를 넣음: 한 줄에 A칸 = 대상(비우면 테이블 이름), B칸부터 그때까지 찍은 캡처")
 
     def find_replace(self) -> None:
         window = tk.Toplevel(self.root)
