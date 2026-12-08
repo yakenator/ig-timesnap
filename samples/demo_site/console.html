@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>ig-timesnap 예제 - 쿼리 콘솔</title>
+  <style>
+    body { font-family: sans-serif; margin: 24px; background: #ffffff; color: #222222; }
+    #sql { width: 640px; height: 80px; font-family: monospace; font-size: 14px; display: block; }
+    #run { margin-top: 8px; }
+    #msg { margin: 12px 0 4px; padding: 6px 10px; width: 620px; background: #f4f4f4; border: 1px solid #cccccc; }
+    #msg.error { color: #c62828; }
+    table { border-collapse: collapse; }
+    th, td { border: 1px solid #999999; padding: 4px 10px; }
+    th { background: #eeeeee; }
+    #filler { height: 900px; }
+  </style>
+</head>
+<body>
+  <h1>쿼리 콘솔(예제)</h1>
+  <p>가짜 DB. 테이블: TB_CUSTOMER, TB_ORDER, TB_ITEM. TRUNCATE한 건수는 이 탭을 닫을 때까지 남는다.</p>
+  <textarea id="sql" placeholder="SELECT COUNT(*) FROM 테이블"></textarea>
+  <button id="run" type="button" onclick="runSql()">실행</button>
+  <div id="msg">쿼리를 입력하고 실행하세요.</div>
+  <table id="grid"><thead></thead><tbody></tbody></table>
+  <div id="filler"></div>
+  <script>
+    const START = { TB_CUSTOMER: 1532, TB_ORDER: 48210, TB_ITEM: 377 };
+
+    function rows() {
+      return JSON.parse(sessionStorage.getItem("rows") || JSON.stringify(START));
+    }
+
+    function show(message, error, head, body) {
+      const msg = document.getElementById("msg");
+      msg.textContent = message;
+      msg.className = error ? "error done" : "done";
+      document.querySelector("#grid thead").innerHTML = head ? `<tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>` : "";
+      document.querySelector("#grid tbody").innerHTML =
+        (body || []).map(r => `<tr>${r.map(v => `<td>${v}</td>`).join("")}</tr>`).join("");
+    }
+
+    function runSql() {
+      const sql = document.getElementById("sql").value.trim().replace(/;$/, "");
+      const msg = document.getElementById("msg");
+      msg.className = "";
+      msg.textContent = "실행 중...";
+      document.querySelector("#grid thead").innerHTML = "";
+      document.querySelector("#grid tbody").innerHTML = "";
+      setTimeout(() => {
+        const data = rows();
+        let m = sql.match(/^select\s+count\(\*\)\s+from\s+([\w.]+)$/i);
+        if (m) {
+          const table = m[1].toUpperCase();
+          if (!(table in data)) return show(`오류: 테이블이 없음 ${table}`, true);
+          return show(`1행 조회 (${sql})`, false, ["COUNT(*)"], [[data[table]]]);
+        }
+        m = sql.match(/^truncate\s+table\s+([\w.]+)$/i);
+        if (m) {
+          const table = m[1].toUpperCase();
+          if (!(table in data)) return show(`오류: 테이블이 없음 ${table}`, true);
+          const before = data[table];
+          data[table] = 0;
+          sessionStorage.setItem("rows", JSON.stringify(data));
+          return show(`TRUNCATE 완료 (${sql})`, false, ["테이블", "이전 건수", "결과"], [[table, before, "성공"]]);
+        }
+        show(`오류: 지원하지 않는 쿼리 (${sql})`, true);
+      }, 400);
+    }
+  </script>
+</body>
+</html>

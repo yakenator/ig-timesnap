@@ -1,4 +1,11 @@
 build/
-build-*/
-cmake-build-*/
+dist/
+*.spec
+.venv*/
+__pycache__/
+*.egg-info/
+# 실행 결과(캡처·엑셀)
+timesnap_*/
+# 로컬 시험(저장소에 올리지 않음)
+tests/
 .DS_Store

@@ -1,0 +1,42 @@
+{
+  "id": "demo-query",
+  "version": "2.0",
+  "name": "쿼리예제",
+  "url": "http://localhost:8765",
+  "tests": [
+    {
+      "id": "t-setup",
+      "name": "준비",
+      "commands": [
+        {"id": "s1", "comment": "", "command": "open", "target": "/", "targets": [], "value": ""},
+        {"id": "s2", "comment": "", "command": "setWindowSize", "target": "1280x900", "targets": [], "value": ""},
+        {"id": "s3", "comment": "", "command": "click", "target": "linkText=쿼리 콘솔", "targets": [["linkText=쿼리 콘솔", "linkText"], ["id=menu-console", "id"]], "value": ""},
+        {"id": "s4", "comment": "", "command": "waitForElementVisible", "target": "id=sql", "targets": [], "value": "5000"}
+      ]
+    },
+    {
+      "id": "t-table",
+      "name": "테이블",
+      "commands": [
+        {"id": "e1", "comment": "", "command": "type", "target": "id=sql", "targets": [], "value": "SELECT COUNT(*) FROM ${table}"},
+        {"id": "e2", "comment": "", "command": "click", "target": "id=run", "targets": [], "value": ""},
+        {"id": "e3", "comment": "", "command": "waitForElementPresent", "target": "css=#msg.done", "targets": [], "value": "10000"},
+        {"id": "e4", "comment": "", "command": "echo", "target": "snap css=#sql & css=#msg & css=#grid", "targets": [], "value": "${table} 건수(비우기 전)"},
+        {"id": "e5", "comment": "", "command": "type", "target": "id=sql", "targets": [], "value": "TRUNCATE TABLE ${table}"},
+        {"id": "e6", "comment": "", "command": "click", "target": "id=run", "targets": [], "value": ""},
+        {"id": "e7", "comment": "", "command": "waitForElementPresent", "target": "css=#msg.done", "targets": [], "value": "10000"},
+        {"id": "e8", "comment": "", "command": "echo", "target": "snap css=#sql & css=#msg & css=#grid", "targets": [], "value": "${table} TRUNCATE"},
+        {"id": "e9", "comment": "", "command": "type", "target": "id=sql", "targets": [], "value": "SELECT COUNT(*) FROM ${table}"},
+        {"id": "e10", "comment": "", "command": "click", "target": "id=run", "targets": [], "value": ""},
+        {"id": "e11", "comment": "", "command": "waitForElementPresent", "target": "css=#msg.done", "targets": [], "value": "10000"},
+        {"id": "e12", "comment": "", "command": "echo", "target": "snap css=#sql & css=#msg & css=#grid", "targets": [], "value": "${table} 건수(비운 뒤)"},
+        {"id": "e13", "comment": "", "command": "verifyText", "target": "css=#grid tbody td", "targets": [], "value": "0"}
+      ]
+    }
+  ],
+  "suites": [
+    {"id": "s-all", "name": "전체", "persistSession": false, "parallel": false, "timeout": 300, "tests": ["t-setup", "t-table"]}
+  ],
+  "urls": ["http://localhost:8765/"],
+  "plugins": []
+}

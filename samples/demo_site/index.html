@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>ig-timesnap 예제 - 조회</title>
+  <style>
+    body { font-family: sans-serif; margin: 24px; background: #ffffff; color: #222222; }
+    form { margin-bottom: 16px; }
+    label { margin-right: 12px; }
+    table { border-collapse: collapse; margin-top: 12px; }
+    th, td { border: 1px solid #999999; padding: 4px 10px; }
+    th { background: #eeeeee; }
+    #result { display: none; }
+  </style>
+</head>
+<body>
+  <h1>ig-timesnap 예제</h1>
+  <p><a id="menu-console" href="console.html">쿼리 콘솔</a></p>
+  <form id="search" onsubmit="return search();">
+    <label>이름 <input id="name" name="name"></label>
+    <label>구분
+      <select id="kind">
+        <option value="all">전체</option>
+        <option value="doc">문서</option>
+        <option value="img">이미지</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="mine"> 내 것만</label>
+    <button type="submit" id="go">조회</button>
+  </form>
+  <p id="count"></p>
+  <a id="detail" href="detail.html" target="_blank">상세 보기(새 창)</a>
+  <table id="result">
+    <thead><tr><th>번호</th><th>이름</th><th>구분</th><th>내 것</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <script>
+    function search() {
+      const name = document.getElementById("name").value;
+      const kind = document.getElementById("kind").selectedOptions[0].text;
+      const mine = document.getElementById("mine").checked ? "예" : "아니오";
+      const body = document.querySelector("#result tbody");
+      body.innerHTML = "";
+      for (let i = 1; i <= 40; i++) {
+        body.insertAdjacentHTML("beforeend", `<tr><td>${i}</td><td>${name} ${i}</td><td>${kind}</td><td>${mine}</td></tr>`);
+      }
+      document.getElementById("result").style.display = "table";
+      document.getElementById("count").textContent = "40건";
+      return false;
+    }
+  </script>
+</body>
+</html>

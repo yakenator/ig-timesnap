@@ -1,0 +1,57 @@
+{
+  "id": "demo-project",
+  "version": "2.0",
+  "name": "예제",
+  "url": "http://localhost:8765",
+  "tests": [
+    {
+      "id": "t-search",
+      "name": "조회",
+      "commands": [
+        {"id": "c1", "comment": "", "command": "open", "target": "/", "targets": [], "value": ""},
+        {"id": "c2", "comment": "", "command": "setWindowSize", "target": "1280x800", "targets": [], "value": ""},
+        {"id": "c3", "comment": "", "command": "type", "target": "id=name", "targets": [["id=name", "id"], ["css=#name", "css:finder"]], "value": "홍길동"},
+        {"id": "c4", "comment": "", "command": "select", "target": "id=kind", "targets": [], "value": "label=문서"},
+        {"id": "c5", "comment": "", "command": "check", "target": "id=mine", "targets": [], "value": ""},
+        {"id": "c6", "comment": "snap page", "command": "click", "target": "id=go", "targets": [["id=go", "id"], ["xpath=//button[@id='go']", "xpath:attributes"]], "value": ""},
+        {"id": "c7", "comment": "", "command": "waitForElementVisible", "target": "id=result", "targets": [], "value": "5000"},
+        {"id": "c8", "comment": "", "command": "assertText", "target": "id=count", "targets": [], "value": "40건"},
+        {"id": "c9", "comment": "", "command": "echo", "target": "snap css=#result", "targets": [], "value": "조회 결과 표"},
+        {"id": "c10", "comment": "", "command": "echo", "target": "snap region=0,0,600,160", "targets": [], "value": "조회 조건 영역"},
+        {"id": "c11", "comment": "", "command": "storeText", "target": "id=count", "targets": [], "value": "건수"},
+        {"id": "c12", "comment": "", "command": "echo", "target": "건수는 ${건수}", "targets": [], "value": ""},
+        {"id": "c13", "comment": "", "command": "//click", "target": "id=go", "targets": [], "value": ""}
+      ]
+    },
+    {
+      "id": "t-window",
+      "name": "새 창",
+      "commands": [
+        {"id": "w1", "comment": "", "command": "open", "target": "/", "targets": [], "value": ""},
+        {"id": "w2", "comment": "", "command": "storeWindowHandle", "target": "root", "targets": [], "value": ""},
+        {"id": "w3", "comment": "", "command": "click", "target": "id=detail", "targets": [], "value": "", "opensWindow": true, "windowHandleName": "win_detail", "windowTimeout": 3000},
+        {"id": "w4", "comment": "", "command": "selectWindow", "target": "handle=${win_detail}", "targets": [], "value": ""},
+        {"id": "w5", "comment": "", "command": "assertTitle", "target": "ig-timesnap 예제 - 상세", "targets": [], "value": ""},
+        {"id": "w6", "comment": "", "command": "echo", "target": "snap css=#info", "targets": [], "value": "상세 안내 글"},
+        {"id": "w7", "comment": "", "command": "close", "target": "", "targets": [], "value": ""},
+        {"id": "w8", "comment": "", "command": "selectWindow", "target": "handle=${root}", "targets": [], "value": ""}
+      ]
+    },
+    {
+      "id": "t-fail",
+      "name": "실패 예",
+      "commands": [
+        {"id": "f1", "comment": "", "command": "open", "target": "/", "targets": [], "value": ""},
+        {"id": "f2", "comment": "", "command": "verifyText", "target": "css=h1", "targets": [], "value": "다른 제목"},
+        {"id": "f3", "comment": "", "command": "assertTitle", "target": "없는 제목", "targets": [], "value": ""},
+        {"id": "f4", "comment": "", "command": "click", "target": "id=go", "targets": [], "value": ""}
+      ]
+    }
+  ],
+  "suites": [
+    {"id": "s1", "name": "정상", "persistSession": false, "parallel": false, "timeout": 300, "tests": ["t-search", "t-window"]},
+    {"id": "s2", "name": "전체", "persistSession": false, "parallel": false, "timeout": 300, "tests": ["t-search", "t-window", "t-fail"]}
+  ],
+  "urls": ["http://localhost:8765/"],
+  "plugins": []
+}

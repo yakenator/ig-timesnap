@@ -1,0 +1,4 @@
+# 테이블 반복 목록. 한 줄에 하나, # 뒤는 설명
+TB_CUSTOMER   # 고객
+TB_ORDER      # 주문
+TB_ITEM
