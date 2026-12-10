@@ -1,6 +1,8 @@
-# 수정일시: 2026-12-10 10:01
+# 수정일시: 2026-12-10 10:33
 """화면: 녹화·편집·실행(tkinter).
 
+- 모드: 켜면 최소 기능(시나리오 열기·테이블 목록·시작·진행 기록만). '최대 기능' 단추로 아래 전부가 보이고 '최소 기능'으로
+  돌아간다(창 크기도 모드마다 따로). 최소 기능에서 고친 테이블 목록은 그 실행에만 쓰고 시나리오 파일에 저장하지 않는다.
 - 파일: 시나리오(.json) 새로·열기·저장, 셀레늄 IDE .side 가져오기(준비·테이블마다 테스트를 고름).
 - 녹화: 브라우저를 띄우고(시작 주소로), 녹화를 켜면 브라우저에서 한 동작이 지금 탭의 고른 단계 아래에 들어간다.
   주소 이동·뒤로·앞으로·새로고침 단추, 캡처 고르기(요소·여러 요소·끌어서 영역), 시간지연·엑셀 저장 단계 넣기.
@@ -45,6 +47,8 @@ HOST = re.compile(r"^(localhost|[^/?#]*[.:][^/?#]*)([/?#]|$)", re.I)
 PAUSE_NOTE = re.compile(r"^\d+(\.\d+)?초 기다림")
 COPY_TO_EACH = "테이블 마다로 복사"
 UNIFY_PAUSE = "대기시간 통일하기"
+SIZES = {True: (1320, 860), False: (720, 640)}          # 처음 창 크기: 최대 기능, 최소 기능
+MIN_SIZES = {True: (1040, 660), False: (560, 480)}
 
 
 def _with_scheme(text: str) -> str:
@@ -56,6 +60,11 @@ def _with_scheme(text: str) -> str:
 
 def _one_line(text: str) -> str:
     return (text or "").replace("\r", "").replace("\n", " ⏎ ")
+
+
+def _pack_options(widget: tk.Widget, before: tk.Widget) -> dict:
+    """숨겼다 다시 pack할 때 쓸 옵션: 지금 pack 옵션 + 자리(before 앞)."""
+    return {**{k: v for k, v in widget.pack_info().items() if k != "in"}, "before": before}
 
 
 def _open_path(path: Path) -> None:
@@ -93,6 +102,8 @@ class App:
         self.address_var = tk.StringVar()
         self.pick_var = tk.StringVar()
         self.status_var = tk.StringVar(value="")
+        self.full_mode: bool | None = None              # _build 끝에서 최소 기능으로 정함
+        self.sizes = dict(SIZES)
         self._build()
         for var in (self.name_var, self.url_var, self.browser_var, self.driver_var, self.profile_var, self.timeout_var,
                     self.excel_var):
@@ -107,8 +118,12 @@ class App:
     # ---------- 화면 만들기 ----------
     def _build(self) -> None:
         root = self.root
-        root.geometry("1320x860")
-        root.minsize(1040, 660)
+
+        self.mini_bar = ttk.Frame(root, padding=(8, 6, 8, 2))      # 최소 기능 때만 보임
+        ttk.Button(self.mini_bar, text="시나리오 열기", command=self.open).pack(side="left")
+        ttk.Button(self.mini_bar, text="최대 기능", command=lambda: self.set_mode(True)).pack(side="right")
+        self.mini_label = ttk.Label(self.mini_bar, text="")
+        self.mini_label.pack(side="left", fill="x", expand=True, padx=(10, 8))
 
         bar = ttk.Frame(root, padding=(8, 6, 8, 2))
         bar.pack(fill="x")
@@ -116,6 +131,7 @@ class App:
             ttk.Button(bar, text=text, command=command).pack(side="left", padx=(0, 4))
         ttk.Label(bar, text="이름").pack(side="left", padx=(14, 4))
         ttk.Entry(bar, textvariable=self.name_var, width=20).pack(side="left")
+        ttk.Button(bar, text="최소 기능", command=lambda: self.set_mode(False)).pack(side="right", padx=(8, 0))
         ttk.Label(bar, text="시작 주소").pack(side="left", padx=(14, 4))
         ttk.Entry(bar, textvariable=self.url_var).pack(side="left", fill="x", expand=True)
 
@@ -131,7 +147,7 @@ class App:
         ttk.Label(row, text="기다림(초)").pack(side="left", padx=(14, 4))
         ttk.Spinbox(row, from_=1, to=600, textvariable=self.timeout_var, width=5).pack(side="left")
 
-        frame = ttk.LabelFrame(root, text="녹화", padding=(8, 4))
+        frame = record_box = ttk.LabelFrame(root, text="녹화", padding=(8, 4))
         frame.pack(fill="x", padx=8, pady=(2, 4))
         rec = ttk.Frame(frame)
         rec.pack(fill="x")
@@ -165,7 +181,8 @@ class App:
         ttk.Button(line, text="시간지연 넣기", command=self.add_pause).pack(side="left", padx=(0, 2))
         ttk.Button(line, text="엑셀 글 넣기", command=self.add_excel_text).pack(side="left", padx=(0, 2))
         ttk.Button(line, text="엑셀 저장 넣기", command=self.add_save_excel).pack(side="left")
-        ttk.Label(root, textvariable=self.pick_var, foreground="#1565c0", padding=(12, 0)).pack(fill="x")
+        pick_label = ttk.Label(root, textvariable=self.pick_var, foreground="#1565c0", padding=(12, 0))
+        pick_label.pack(fill="x")
 
         vertical = ttk.PanedWindow(root, orient="vertical")
         vertical.pack(fill="both", expand=True, padx=8, pady=(2, 8))
@@ -256,7 +273,7 @@ class App:
         excel_entry.pack(side="left", fill="x", expand=True)
 
         run = ttk.Frame(right, padding=(0, 8, 0, 0))
-        self.btn_run = ttk.Button(run, text="실행", command=self.run, width=0)
+        self.btn_run = ttk.Button(run, text="시작", command=self.run, width=0)
         self.btn_stop = ttk.Button(run, text="멈춤", command=self.stop_run, width=0)
         self.btn_excel = ttk.Button(run, text="증적 엑셀 열기", command=lambda: self._open_result("excel"), width=0)
         self.btn_folder = ttk.Button(run, text="결과 폴더 열기", command=lambda: self._open_result("folder"), width=0)
@@ -277,6 +294,10 @@ class App:
         log_scroll.pack(side="right", fill="y")
 
         root.bind_all("<Control-s>", lambda e: self.save())
+        self.vertical, self.pane, self.left = vertical, pane, left
+        self.full_widgets = {widget: _pack_options(widget, vertical) for widget in (bar, row, record_box, pick_label)}
+        self.full_widgets[excel] = _pack_options(excel, tables)
+        self.set_mode(False)
         self._controls()
 
     # ---------- 공통 ----------
@@ -329,6 +350,8 @@ class App:
         name = self.name_var.get() or "새 시나리오"
         where = f"  ({self.path})" if self.path else ""
         self.root.title(f"ig-timesnap {VERSION_LABEL} - {name}{' *' if self.dirty else ''}{where}")
+        opened = self.path or any(self.steps.values())
+        self.mini_label.configure(text=f"{name}{' *' if self.dirty else ''}{where}" if opened else "시나리오를 여세요")
 
     def _controls(self) -> None:
         alive = self.recorder is not None
@@ -348,6 +371,27 @@ class App:
         self.btn_excel.configure(state="normal" if outcome and outcome.excel else "disabled")
         self.btn_folder.configure(state="normal" if outcome and outcome.out_dir else "disabled")
 
+    def set_mode(self, full: bool) -> None:
+        """최소 기능(시나리오 열기·테이블 목록·시작·진행 기록) ↔ 최대 기능(녹화·편집·설정까지). 창 크기는 모드마다 기억."""
+        if full == self.full_mode:
+            return
+        root = self.root
+        if self.full_mode is not None and root.state() == "normal":
+            self.sizes[self.full_mode] = (root.winfo_width(), root.winfo_height())
+        self.full_mode = full
+        for widget in (self.mini_bar, *self.full_widgets):
+            widget.pack_forget()
+        if full:
+            for widget, options in self.full_widgets.items():
+                widget.pack(**options)
+            self.pane.insert(0, self.left, weight=4)
+        else:
+            self.mini_bar.pack(fill="x", before=self.vertical)
+            self.pane.forget(self.left)
+        root.minsize(*MIN_SIZES[full])
+        if root.state() == "normal":                     # 최대화한 창은 크기를 그대로 둠
+            root.geometry("{}x{}".format(*self.sizes[full]))
+
     def _key(self) -> str:
         return TABS[self.notebook.index("current")][0]
 
@@ -359,7 +403,8 @@ class App:
             return
         self.tables_text.edit_modified(False)
         self.tables_count.configure(text=f"{len(self._tables())}개")
-        self._changed()
+        if self.full_mode:                              # 최소 기능에서 고친 목록은 그 실행에만 쓰고 저장하지 않음
+            self._changed()
 
     def _all_steps(self) -> list[Command]:
         return [c for key, _ in TABS for c in self.steps[key]]
