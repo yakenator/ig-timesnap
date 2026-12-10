@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-08 16:55
+# 수정일시: 2026-12-10 10:01
 """화면: 녹화·편집·실행(tkinter).
 
 - 파일: 시나리오(.json) 새로·열기·저장, 셀레늄 IDE .side 가져오기(준비·테이블마다 테스트를 고름).
@@ -7,6 +7,8 @@
   '시간 자동'(기본 켬)이면 앞 단계 뒤 1초 넘게 걸린 동작 앞에 걸린 시간만큼 pause를 넣는다.
 - 편집: 탭 둘(준비 = 한 번, 테이블마다 = ${table}). 단계 표에서 고르고 아래 칸에서 고쳐 '적용'. 더하기·지우기·위로·아래로·
   켜기·끄기(끈 단계는 실행 안 함)·찾아 바꾸기(예: 녹화 때 쓴 테이블 이름 → ${table})·고른 단계 시험(녹화 브라우저에서).
+  단계 표 오른쪽 클릭 메뉴: '테이블 마다로 복사'(준비 탭만, 고른 단계를 테이블마다 탭의 고른 단계 아래(없으면 끝)에
+  복사하고 그 탭으로 옮김), '대기시간 통일하기'(두 탭, 고른 단계 중 pause의 시간을 물은 초로 맞춤).
 - 실행: 테이블 목록(한 줄에 하나)만큼 '테이블마다' 단계를 돌며 캡처를 증적 엑셀에 붙인다(cli.execute를 따로 스레드로).
   실행 전에 테이블 수를 묻고, ${password}가 있으면 비밀번호를 묻는다(저장하지 않음). 로그인 유지(프로필)를 쓰면
   같은 프로필은 한 브라우저만 쓸 수 있으므로 녹화 브라우저를 닫고 실행한다.
@@ -15,6 +17,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import os
 import queue
 import re
@@ -39,6 +42,9 @@ COLUMNS = (("no", "번호", 46), ("command", "명령", 150), ("target", "대상"
 POLL_MS = 100
 NONE = "(없음)"
 HOST = re.compile(r"^(localhost|[^/?#]*[.:][^/?#]*)([/?#]|$)", re.I)
+PAUSE_NOTE = re.compile(r"^\d+(\.\d+)?초 기다림")
+COPY_TO_EACH = "테이블 마다로 복사"
+UNIFY_PAUSE = "대기시간 통일하기"
 
 
 def _with_scheme(text: str) -> str:
@@ -187,6 +193,16 @@ class App:
             self.notebook.add(frame, text=title)
             self.trees[key] = tree
         self.notebook.bind("<<NotebookTabChanged>>", lambda e: self._load_editor(self._key()))
+        self.menus: dict[str, tk.Menu] = {}
+        clicks = ("<Button-3>", "<Button-2>", "<Control-Button-1>") if sys.platform == "darwin" else ("<Button-3>",)
+        for key, _ in TABS:
+            menu = tk.Menu(root, tearoff=0)
+            if key == "setup":
+                menu.add_command(label=COPY_TO_EACH, command=self.copy_to_each)
+            menu.add_command(label=UNIFY_PAUSE, command=self.unify_pause)
+            self.menus[key] = menu
+            for sequence in clicks:
+                self.trees[key].bind(sequence, lambda e, k=key: self._context_menu(k, e))
 
         steps = ttk.Frame(left, padding=(0, 6, 0, 2))
         buttons = [ttk.Button(steps, text=text, command=command, width=0)
@@ -452,6 +468,57 @@ class App:
             command.command = command.name if not command.enabled else "//" + command.command
         self._refresh(key, selected)
         self._changed()
+
+    def _pauses(self, key: str) -> list[Command]:
+        return [self.steps[key][i] for i in self._selected(key) if self.steps[key][i].name == "pause"]
+
+    def _context_menu(self, key: str, event) -> str:
+        tree, menu = self.trees[key], self.menus[key]
+        row = tree.identify_row(event.y)
+        if row and row not in tree.selection():       # 고르지 않은 줄에서 누르면 그 줄만 고름
+            tree.selection_set(row)
+        usable = {COPY_TO_EACH: bool(tree.selection()), UNIFY_PAUSE: bool(self._pauses(key))}
+        for index in range(menu.index("end") + 1):
+            menu.entryconfigure(index, state="normal" if usable[menu.entrycget(index, "label")] else "disabled")
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+        return "break"
+
+    def unify_pause(self) -> None:
+        key = self._key()
+        pauses = self._pauses(key)
+        if not pauses:
+            return
+        try:
+            first = float(pauses[0].value) / 1000
+        except ValueError:
+            first = 1.0
+        seconds = simpledialog.askfloat(UNIFY_PAUSE, f"고른 단계의 pause {len(pauses)}개를 몇 초로 맞출까요?",
+                                        initialvalue=f"{first:g}", minvalue=0.1, maxvalue=3600, parent=self.root)
+        if seconds is None:
+            return
+        ms = int(round(seconds * 1000))
+        for command in pauses:
+            command.value = str(ms)
+            command.comment = PAUSE_NOTE.sub(f"{seconds:g}초 기다림", command.comment)
+        self._refresh(key, self._selected(key))
+        self._changed()
+        self.log(f"대기시간 통일: pause {len(pauses)}개를 {seconds:g}초(값 = {ms}밀리초)로")
+
+    def copy_to_each(self) -> None:
+        selected = self._selected("setup")
+        if not selected:
+            return
+        copies = [copy.deepcopy(self.steps["setup"][i]) for i in selected]
+        target = self._selected("each")
+        index = target[-1] + 1 if target else len(self.steps["each"])
+        self.steps["each"][index:index] = copies
+        self.notebook.select([k for k, _ in TABS].index("each"))
+        self._refresh("each", list(range(index, index + len(copies))))
+        self._changed()
+        self.log(f"준비 단계 {len(copies)}개를 테이블마다 {index + 1}번부터 복사함")
 
     def add_pause(self) -> None:
         seconds = simpledialog.askfloat("시간지연", "몇 초 기다릴까요?", initialvalue=3, minvalue=0.1, maxvalue=3600,
