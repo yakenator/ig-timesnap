@@ -1,6 +1,6 @@
 # ig-timesnap
 
-수정일시: 2026-12-10 10:33
+수정일시: 2026-12-10 10:39
 
 웹 화면 절차를 화면에서 녹화·편집하고, 실행하면서 부분 캡처를 엑셀에 붙여 저장한다. 같은 절차를 테이블 목록만큼 되풀이해
 증적 엑셀에 테이블마다 한 줄(칸은 excelText 글·capture 캡처를 열 이름으로, 예: 테이블명 · 삭제 전 · 삭제 명령 · 삭제 후)을 만든다. 셀레늄 IDE로 녹화한 `.side`도 가져오거나 바로 실행한다.
@@ -33,7 +33,7 @@ Windows PC는 꾸러미(`timesnap.exe` + 드라이버) 압축을 풀면 바로 �
 
 `timesnap.exe`를 더블클릭한다(시나리오 `.json`이나 `.side`를 끌어다 놓으면 그 파일을 연 채로 뜬다).
 
-화면은 두 모드다. 켜면 최소 기능이고, 위쪽 '최대 기능'·'최소 기능' 단추로 오간다(창 크기는 모드마다 기억).
+화면은 두 모드다. 켜면 최소 기능이고, 위쪽 '최대 기능'·'최소 기능' 단추로 오간다(창 크기는 모드마다 기억). 최대 기능에서 창을 넓히면 단계 표 쪽만 넓어지고 테이블 목록 칸은 그 폭 그대로다(칸 사이를 끌어 바꾼 폭은 기억).
 
 | 모드 | 보이는 것 |
 |---|---|
@@ -113,11 +113,11 @@ WINEPREFIX=~/.wine-timesnap wine 'C:\Python312\python.exe' -m PyInstaller --noco
   --hide-console hide-early --name timesnap --collect-all selenium --add-data 'dist/drivers;drivers' \
   --paths src src/timesnap/__main__.py
 rm src/timesnap/_build.py
-WINEPREFIX=~/.wine-timesnap wine dist/timesnap.exe --version   # ig-timesnap 0.2.2 (빌드 …)
+WINEPREFIX=~/.wine-timesnap wine dist/timesnap.exe --version   # ig-timesnap 0.2.3 (빌드 …)
 ```
 
-빌드 일시(한국 시각, 예: `20261210_1033`)는 꾸러미 이름에 붙고, 창 제목과 `timesnap --version`에는
-`ig-timesnap 0.2.2 (빌드 2026-12-10 10:33)`처럼 나온다. 실행 파일 이름은 늘 `timesnap.exe`다.
+빌드 일시(한국 시각, 예: `20261210_1039`)는 꾸러미 이름에 붙고, 창 제목과 `timesnap --version`에는
+`ig-timesnap 0.2.3 (빌드 2026-12-10 10:39)`처럼 나온다. 실행 파일 이름은 늘 `timesnap.exe`다.
 
 | 꾸러미 안 | 내용 |
 |---|---|

@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-10 10:33
+# 수정일시: 2026-12-10 10:39
 """화면: 녹화·편집·실행(tkinter).
 
 - 모드: 켜면 최소 기능(시나리오 열기·테이블 목록·시작·진행 기록만). '최대 기능' 단추로 아래 전부가 보이고 '최소 기능'으로
@@ -294,7 +294,8 @@ class App:
         log_scroll.pack(side="right", fill="y")
 
         root.bind_all("<Control-s>", lambda e: self.save())
-        self.vertical, self.pane, self.left = vertical, pane, left
+        self.vertical, self.pane, self.left, self.right = vertical, pane, left, right
+        self.right_width: int | None = None                # 최대 기능 때 테이블 목록 칸 폭(처음은 바라는 폭)
         self.full_widgets = {widget: _pack_options(widget, vertical) for widget in (bar, row, record_box, pick_label)}
         self.full_widgets[excel] = _pack_options(excel, tables)
         self.set_mode(False)
@@ -378,16 +379,25 @@ class App:
         root = self.root
         if self.full_mode is not None and root.state() == "normal":
             self.sizes[self.full_mode] = (root.winfo_width(), root.winfo_height())
+        if self.full_mode:
+            self.right_width = self.right.winfo_width()
         self.full_mode = full
         for widget in (self.mini_bar, *self.full_widgets):
             widget.pack_forget()
         if full:
             for widget, options in self.full_widgets.items():
                 widget.pack(**options)
-            self.pane.insert(0, self.left, weight=4)
+            # 단계 표 칸을 넣으면 그 칸이 바라는 폭을 다 가져가 테이블 목록이 좁아지므로, 오른쪽 폭을 먼저 정하고
+            # 창이 넓어지며 생기는 폭은 단계 표 쪽(weight)으로만 가게 한다
+            self.pane.insert(0, self.left, weight=1)
+            self.pane.pane(self.right, weight=0)
+            root.update_idletasks()
+            want = self.right_width or self.right.winfo_reqwidth()
+            self.pane.sashpos(0, max(0, self.pane.sashpos(0) + self.right.winfo_width() - want))
         else:
             self.mini_bar.pack(fill="x", before=self.vertical)
             self.pane.forget(self.left)
+            self.pane.pane(self.right, weight=1)
         root.minsize(*MIN_SIZES[full])
         if root.state() == "normal":                     # 최대화한 창은 크기를 그대로 둠
             root.geometry("{}x{}".format(*self.sizes[full]))
