@@ -1,5 +1,5 @@
 #!/bin/sh
-# 수정일시: 2026-12-08 17:00
+# 수정일시: 2026-12-10 11:05
 # 맥에서 실행 파일 하나(dist/timesnap)와 옮기기용 압축(dist/timesnap-<버전>-macos-<CPU>-<빌드 일시>.zip)을 만든다.
 # 인터넷이 되는 맥에서 돌린다(파이썬 3.10 이상). 만든 CPU 종류(arm64 = M 칩, x86_64 = 인텔)에서만 돈다.
 # 파이썬은 PYTHON 환경변수, python3.13 ~ python3.10, python3 순으로 3.10 이상인 첫 것을 쓴다.
@@ -26,7 +26,8 @@ STAMP=$("$PY" packaging/build_info.py)
 "$PY" -m venv .venv-build
 .venv-build/bin/python -m pip install --upgrade pip
 .venv-build/bin/python -m pip install . pyinstaller
-.venv-build/bin/pyinstaller --noconfirm --clean --onefile --name timesnap --collect-all selenium src/timesnap/__main__.py
+.venv-build/bin/pyinstaller --noconfirm --clean --onefile --name timesnap --collect-all selenium \
+    --add-data src/timesnap/icons:timesnap/icons src/timesnap/__main__.py
 
 VERSION=$(.venv-build/bin/python -c 'import timesnap; print(timesnap.__version__)')
 ZIP="dist/timesnap-$VERSION-macos-$(uname -m)-$STAMP.zip"

@@ -1,6 +1,6 @@
 # ig-timesnap
 
-수정일시: 2026-12-10 10:55
+수정일시: 2026-12-10 11:07
 
 웹 화면 절차를 화면에서 녹화·편집하고, 실행하면서 부분 캡처를 엑셀에 붙여 저장한다. 같은 절차를 테이블 목록만큼 되풀이해
 증적 엑셀에 테이블마다 한 줄(칸은 excelText 글·capture 캡처를 열 이름으로, 예: 테이블명 · 삭제 전 · 삭제 명령 · 삭제 후)을 만든다. 셀레늄 IDE로 녹화한 `.side`도 가져오거나 바로 실행한다.
@@ -37,6 +37,8 @@ Windows PC는 설치 프로그램(`timesnap-<버전>-windows-<빌드 일시>-set
 (로그인 유지 프로필 `%USERPROFILE%\.ig-timesnap`과 실행 결과 폴더는 남는다).
 
 시작 메뉴·바탕화면의 ig-timesnap(또는 `timesnap.exe`)을 누른다(시나리오 `.json`이나 `.side`를 끌어다 놓으면 그 파일을 연 채로 뜬다).
+
+단추·구역 제목·탭·오른쪽 클릭 메뉴의 글 왼쪽에 아이콘이 붙는다(Material Icons, 한 색. 녹화만 빨강).
 
 화면은 두 모드다. 켜면 최소 기능이고, 위쪽 '최대 기능'·'최소 기능' 단추로 오간다(창 크기는 모드마다 기억). 최대 기능에서 창을 넓히면 단계 표 쪽만 넓어지고 테이블 목록 칸은 그 폭 그대로다(칸 사이를 끌어 바꾼 폭은 기억).
 
@@ -112,26 +114,27 @@ timesnap list 업무.side                                                  # .si
 
 - `dist/drivers/edge/<큰 버전>/msedgedriver.exe`: exe에 넣을 엣지 드라이버(정확한 버전은
   `https://msedgedriver.microsoft.com/130.0.2849.80/edgedriver_win64.zip`처럼 받음)
-- `dist/icon/`: 아이콘. 로고 PNG로 `python packaging/make_icon.py <로고.png>`(pillow 필요)
+- `dist/icon/`: 실행 파일·창 아이콘과 설치 화면 그림(오른쪽 위 작은 로고, 첫·끝 화면 왼쪽 큰 로고).
+  로고 PNG로 `python packaging/make_icon.py <로고.png>`(pillow 필요)
 
 저장소 폴더에서:
 
 ```
-python3 packaging/build_info.py        # 빌드 일시를 src/timesnap/_build.py에 적고 도장(예: 20261210_1052)을 출력
+python3 packaging/build_info.py        # 빌드 일시를 src/timesnap/_build.py에 적고 도장(예: 20261210_1106)을 출력
 WINEPREFIX=~/.wine-timesnap wine 'C:\Python312\python.exe' -m PyInstaller --noconfirm --clean --onefile \
   --hide-console hide-early --name timesnap --icon dist/icon/timesnap.ico --collect-all selenium \
   --add-data 'dist/drivers;drivers' --add-data 'dist/icon/timesnap.ico;icon' --add-data 'dist/icon/timesnap.png;icon' \
-  --paths src src/timesnap/__main__.py
+  --add-data 'src/timesnap/icons;timesnap/icons' --paths src src/timesnap/__main__.py
 rm src/timesnap/_build.py
-WINEPREFIX=~/.wine-timesnap wine dist/timesnap.exe --version   # ig-timesnap 0.3.0 (빌드 …)
-WINEPREFIX=~/.wine-timesnap wine 'C:\InnoSetup7\ISCC.exe' /Q /DVERSION=0.3.0 /DSTAMP=<도장> 'packaging\setup.iss'
+WINEPREFIX=~/.wine-timesnap wine dist/timesnap.exe --version   # ig-timesnap 0.3.1 (빌드 …)
+WINEPREFIX=~/.wine-timesnap wine 'C:\InnoSetup7\ISCC.exe' /Q /DVERSION=0.3.1 /DSTAMP=<도장> 'packaging\setup.iss'
 ```
 
 설치 프로그램(`packaging/setup.iss`)은 `timesnap.exe`·`samples`(실행 결과 폴더 `timesnap_*` 뺌)·`README.md`·`COMMANDS.md`를 넣고,
 한국어 화면, 사용자 폴더 설치, 시작 메뉴·바탕화면 바로가기, '앱 및 기능' 제거 등록을 한다.
 
-빌드 일시(한국 시각, 예: `20261210_1052`)는 설치 프로그램·꾸러미 이름에 붙고, 창 제목과 `timesnap --version`에는
-`ig-timesnap 0.3.0 (빌드 2026-12-10 10:52)`처럼 나온다. 실행 파일 이름은 늘 `timesnap.exe`다.
+빌드 일시(한국 시각, 예: `20261210_1106`)는 설치 프로그램·꾸러미 이름에 붙고, 창 제목과 `timesnap --version`에는
+`ig-timesnap 0.3.1 (빌드 2026-12-10 11:06)`처럼 나온다. 실행 파일 이름은 늘 `timesnap.exe`다.
 
 | 설치 폴더·꾸러미 안 | 내용 |
 |---|---|
@@ -184,6 +187,7 @@ python -m venv .venv
 | 파일 | 역할 |
 |---|---|
 | `src/timesnap/gui.py` | 화면: 녹화·편집·시험·실행 |
+| `src/timesnap/icons/` | 화면 아이콘(Material Icons 16px 한 색, Apache 2.0 `LICENSE`) |
 | `src/timesnap/recorder.py` | 녹화: 브라우저에 넣는 녹화 스크립트, 동작 → 단계, 캡처 고르기 |
 | `src/timesnap/scenario.py` | 시나리오 파일(.json) 읽기·쓰기, .side 가져오기 |
 | `src/timesnap/side.py` | .side 읽기 |

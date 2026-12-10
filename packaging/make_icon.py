@@ -1,5 +1,6 @@
-# 수정일시: 2026-12-10 10:55
-"""로고 PNG로 아이콘을 만든다: dist/icon/timesnap.ico(16~256)·timesnap.png(256, 창 아이콘)·wizard_small_55/110.bmp(설치 화면).
+# 수정일시: 2026-12-10 11:05
+"""로고 PNG로 아이콘을 만든다: dist/icon/timesnap.ico(16~256)·timesnap.png(256, 창 아이콘)·wizard_small_55/110.bmp(설치 화면
+오른쪽 위)·wizard_large_164/328.bmp(설치 첫·끝 화면 왼쪽, 흰 바탕 가운데 로고).
 흰 바탕 로고면 흰색을 투명으로 바꾸고(가장자리 부드러움 유지) 마크만 정사각에 가운데로 놓는다. 로고 원본과 결과는 git에 넣지 않는다.
 쓰기: python packaging/make_icon.py <로고.png>
 """
@@ -41,6 +42,12 @@ def main(source: str) -> None:
         icon = square.resize((size, size), Image.LANCZOS)
         small.paste(icon, (0, 0), icon)
         small.save(OUT / f"wizard_small_{size}.bmp")
+    for width in (164, 328):                          # 설치 첫·끝 화면 왼쪽(100%·200%, 164x314 비율)
+        large = Image.new("RGB", (width, width * 314 // 164), "white")
+        side = width * 3 // 4
+        icon = square.resize((side, side), Image.LANCZOS)
+        large.paste(icon, ((width - side) // 2, (large.height - side) // 2), icon)
+        large.save(OUT / f"wizard_large_{width}.bmp")
     print(f"만듦: {OUT}")
 
 
