@@ -1,6 +1,6 @@
 # ig-timesnap
 
-수정일시: 2026-12-10 10:01
+수정일시: 2026-12-10 10:07
 
 웹 화면 절차를 화면에서 녹화·편집하고, 실행하면서 부분 캡처를 엑셀에 붙여 저장한다. 같은 절차를 테이블 목록만큼 되풀이해
 증적 엑셀에 테이블마다 한 줄(칸은 excelText 글·capture 캡처를 열 이름으로, 예: 테이블명 · 삭제 전 · 삭제 명령 · 삭제 후)을 만든다. 셀레늄 IDE로 녹화한 `.side`도 가져오거나 바로 실행한다.
@@ -15,7 +15,7 @@ Windows PC는 꾸러미(`timesnap.exe` + 드라이버) 압축을 풀면 바로 �
 | 시나리오 파일(.json: 준비·테이블마다 단계와 화면 입력값) | 완료 |
 | 녹화(클릭·입력·선택·Enter·프레임·새 창·주소 이동·캡처 고르기) | 완료(맥 크롬에서 녹화 → 다시 실행 확인) |
 | 화면(녹화·편집·시험·실행) | 완료(맥에서 단추 동작 확인, 화면 모양은 Windows에서 확인 전) |
-| Windows 꾸러미(`packaging/build_exe.bat`, GitHub Actions '윈도우 꾸러미') | 실행 파일 + 엣지·크롬 드라이버 6개 큰 버전 + 예제 |
+| Windows 꾸러미(맥에서 Wine으로 빌드, Windows PC면 `packaging/build_exe.bat`) | 실행 파일 + 드라이버 + 예제 |
 | 맥 실행 파일 빌드(`packaging/build_mac.sh`) | 완료(arm64) |
 | 실제 업무 화면 녹화·실행 | 예정 |
 
@@ -85,8 +85,20 @@ timesnap list 업무.side                                                  # .si
 
 | 방법 | 받는 곳 |
 |---|---|
-| GitHub Actions '윈도우 꾸러미'(main의 소스·빌드 파일이 바뀌면 돌고, Actions 화면 Run workflow로도 돌림) | 그 실행 기록 아래 Artifacts의 `timesnap-<버전>-windows-<빌드 일시>`(GitHub 로그인 필요) |
+| 맥에서 Wine(아래) | `dist/timesnap.exe`. 꾸러미 폴더는 아래 '꾸러미 안' 표대로 묶는다 |
 | 인터넷이 되는 Windows PC(파이썬 3.10 이상)에서 `packaging\build_exe.bat` | `dist\timesnap-<버전>-windows-<빌드 일시>.zip` |
+
+맥에서 Wine으로 만들 때는 Wine 접두사에 Windows 파이썬 3.12와 selenium·openpyxl·pillow·pyinstaller를 깔아 두고,
+selenium의 `webdriver/common` 아래 셀레늄 매니저는 `windows` 폴더만 남긴다(리눅스·맥 것은 exe만 약 9MB 키움).
+`wine`은 Gcenx Wine 앱이면 `~/Applications/Wine Devel.app/Contents/Resources/wine/bin/wine`. 저장소 폴더에서:
+
+```
+python3 packaging/build_info.py        # 빌드 일시를 src/timesnap/_build.py에 적음
+WINEPREFIX=~/.wine-timesnap wine 'C:\Python312\python.exe' -m PyInstaller --noconfirm --clean --onefile \
+  --hide-console hide-early --name timesnap --collect-all selenium --paths src src/timesnap/__main__.py
+rm src/timesnap/_build.py
+WINEPREFIX=~/.wine-timesnap wine dist/timesnap.exe --version   # ig-timesnap 0.1.0 (빌드 …)
+```
 
 빌드 일시(한국 시각, 예: `20261208_1700`)는 꾸러미 이름에 붙고, 창 제목과 `timesnap --version`에는
 `ig-timesnap 0.1.0 (빌드 2026-12-08 17:00)`처럼 나온다. 실행 파일 이름은 늘 `timesnap.exe`다.
@@ -94,11 +106,10 @@ timesnap list 업무.side                                                  # .si
 | 꾸러미 안 | 내용 |
 |---|---|
 | `timesnap.exe` | 실행 파일(파이썬·화면 포함). 더블클릭하면 화면만 뜨고(검은 창 없음), cmd에서 `timesnap run …`이면 명령줄 출력이 보인다 |
-| `drivers\edge\<큰 버전>\msedgedriver.exe`, `drivers\chrome\<큰 버전>\chromedriver.exe` | 안정판부터 6개 큰 버전. 받은 버전은 `drivers\버전.txt` |
+| `drivers\edge\<큰 버전>\msedgedriver.exe`, `drivers\chrome\<큰 버전>\chromedriver.exe` | `build_exe.bat`은 안정판부터 6개 큰 버전, 반입본은 엣지 130.0.2849.80 하나. 넣은 버전은 `drivers\버전.txt` |
 | `samples\`, `README.md`, `COMMANDS.md` | 예제와 설명 |
 
 폐쇄망 PC에는 압축을 푼 폴더를 통째로 옮긴다(`drivers` 폴더는 `timesnap.exe`와 같은 폴더에 있어야 함).
-GitHub Actions는 만든 뒤 Windows에서 화면이 뜨는지와 엣지·크롬으로 예제(`samples/demo_query.json`)가 도는지 확인한다.
 
 ## 빌드(맥)
 
@@ -152,5 +163,4 @@ python -m venv .venv
 | `src/timesnap/report.py` | 실행 기록 엑셀, 증적 엑셀 |
 | `src/timesnap/driver.py` | 브라우저·드라이버(설치된 브라우저 버전에 맞는 드라이버 고르기) |
 | `packaging/` | 빌드: `build_exe.bat`(Windows 꾸러미), `fetch_drivers.py`(드라이버 받기), `build_info.py`(빌드 일시), `build_mac.sh` |
-| `.github/workflows/windows.yml` | GitHub Actions에서 Windows 꾸러미 만들고 확인 |
 | `src/timesnap/cli.py` | 명령줄, 실행 흐름(테이블 반복) |
