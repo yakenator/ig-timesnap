@@ -1,6 +1,6 @@
 # ig-timesnap
 
-수정일시: 2026-12-10 10:11
+수정일시: 2026-12-10 10:15
 
 웹 화면 절차를 화면에서 녹화·편집하고, 실행하면서 부분 캡처를 엑셀에 붙여 저장한다. 같은 절차를 테이블 목록만큼 되풀이해
 증적 엑셀에 테이블마다 한 줄(칸은 excelText 글·capture 캡처를 열 이름으로, 예: 테이블명 · 삭제 전 · 삭제 명령 · 삭제 후)을 만든다. 셀레늄 IDE로 녹화한 `.side`도 가져오거나 바로 실행한다.
@@ -23,8 +23,9 @@ Windows PC는 꾸러미(`timesnap.exe` + 드라이버) 압축을 풀면 바로 �
 
 1. 브라우저: 엣지(기본) 또는 크롬.
 2. 드라이버: 브라우저와 큰 버전이 같은 `msedgedriver.exe`(엣지) 또는 `chromedriver.exe`(크롬).
-   Windows 꾸러미에는 `drivers\엣지·크롬\<큰 버전>\`에 안정판부터 6개 큰 버전(약 6개월)이 들어 있고, 실행할 때 설치된
-   브라우저 버전(레지스트리, 없으면 설치 폴더 이름)에 맞는 것을 고른다. 브라우저가 그보다 오래됐거나 새로우면 그 큰 버전의
+   Wine으로 만든 `timesnap.exe`에는 엣지 드라이버(반입본은 130.0.2849.80)가 들어 있어 따로 두거나 고르지 않아도 된다.
+   `build_exe.bat` 꾸러미는 `drivers\엣지·크롬\<큰 버전>\`에 안정판부터 6개 큰 버전(약 6개월)이 들어 있다.
+   실행할 때 설치된 브라우저 버전(레지스트리, 없으면 설치 폴더 이름)에 맞는 것을 고른다. 브라우저가 그보다 오래됐거나 새로우면 그 큰 버전의
    드라이버를 `timesnap.exe` 옆에 두거나 화면의 '드라이버'(명령줄은 `--driver`)로 정한다(옆에 둔 것이 먼저).
    맥은 `.exe` 없는 같은 이름을 실행 파일 옆에 둔다.
 
@@ -90,26 +91,29 @@ timesnap list 업무.side                                                  # .si
 
 맥에서 Wine으로 만들 때는 Wine 접두사에 Windows 파이썬 3.12와 selenium·openpyxl·pillow·pyinstaller를 깔아 두고,
 selenium의 `webdriver/common` 아래 셀레늄 매니저는 `windows` 폴더만 남긴다(리눅스·맥 것은 exe만 약 9MB 키움).
-`wine`은 Gcenx Wine 앱이면 `~/Applications/Wine Devel.app/Contents/Resources/wine/bin/wine`. 저장소 폴더에서:
+`wine`은 Gcenx Wine 앱이면 `~/Applications/Wine Devel.app/Contents/Resources/wine/bin/wine`.
+exe에 넣을 엣지 드라이버는 `dist/drivers/edge/<큰 버전>/msedgedriver.exe`에 둔다(`dist/`는 git 제외. 정확한 버전은
+`https://msedgedriver.microsoft.com/130.0.2849.80/edgedriver_win64.zip`처럼 받음). 저장소 폴더에서:
 
 ```
 python3 packaging/build_info.py        # 빌드 일시를 src/timesnap/_build.py에 적음
 WINEPREFIX=~/.wine-timesnap wine 'C:\Python312\python.exe' -m PyInstaller --noconfirm --clean --onefile \
-  --hide-console hide-early --name timesnap --collect-all selenium --paths src src/timesnap/__main__.py
+  --hide-console hide-early --name timesnap --collect-all selenium --add-data 'dist/drivers;drivers' \
+  --paths src src/timesnap/__main__.py
 rm src/timesnap/_build.py
-WINEPREFIX=~/.wine-timesnap wine dist/timesnap.exe --version   # ig-timesnap 0.2.0 (빌드 …)
+WINEPREFIX=~/.wine-timesnap wine dist/timesnap.exe --version   # ig-timesnap 0.2.1 (빌드 …)
 ```
 
-빌드 일시(한국 시각, 예: `20261210_1011`)는 꾸러미 이름에 붙고, 창 제목과 `timesnap --version`에는
-`ig-timesnap 0.2.0 (빌드 2026-12-10 10:11)`처럼 나온다. 실행 파일 이름은 늘 `timesnap.exe`다.
+빌드 일시(한국 시각, 예: `20261210_1015`)는 꾸러미 이름에 붙고, 창 제목과 `timesnap --version`에는
+`ig-timesnap 0.2.1 (빌드 2026-12-10 10:15)`처럼 나온다. 실행 파일 이름은 늘 `timesnap.exe`다.
 
 | 꾸러미 안 | 내용 |
 |---|---|
-| `timesnap.exe` | 실행 파일(파이썬·화면 포함). 더블클릭하면 화면만 뜨고(검은 창 없음), cmd에서 `timesnap run …`이면 명령줄 출력이 보인다 |
-| `drivers\edge\<큰 버전>\msedgedriver.exe`, `drivers\chrome\<큰 버전>\chromedriver.exe` | `build_exe.bat`은 안정판부터 6개 큰 버전, 반입본은 엣지 130.0.2849.80 하나. 넣은 버전은 `drivers\버전.txt` |
+| `timesnap.exe` | 실행 파일(파이썬·화면 포함, Wine 빌드는 엣지 드라이버도 포함). 더블클릭하면 화면만 뜨고(검은 창 없음), cmd에서 `timesnap run …`이면 명령줄 출력이 보인다 |
+| `drivers\edge\<큰 버전>\msedgedriver.exe`, `drivers\chrome\<큰 버전>\chromedriver.exe` | `build_exe.bat`만: 안정판부터 6개 큰 버전, 받은 버전은 `drivers\버전.txt` |
 | `samples\`, `README.md`, `COMMANDS.md` | 예제와 설명 |
 
-폐쇄망 PC에는 압축을 푼 폴더를 통째로 옮긴다(`drivers` 폴더는 `timesnap.exe`와 같은 폴더에 있어야 함).
+폐쇄망 PC에는 압축을 푼 폴더를 통째로 옮긴다(`drivers` 폴더가 있으면 `timesnap.exe`와 같은 폴더에 있어야 함).
 
 ## 빌드(맥)
 

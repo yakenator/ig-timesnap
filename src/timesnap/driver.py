@@ -1,11 +1,12 @@
-# 수정일시: 2026-12-08 16:32
+# 수정일시: 2026-12-10 10:15
 """브라우저 드라이버 만들기(엣지·크롬).
 
 드라이버 실행 파일(msedgedriver.exe·chromedriver.exe)은 이 순서로 찾는다. 브라우저와 드라이버의 큰 버전이 같아야 한다.
 1. --driver로 준 경로
 2. 실행 파일(timesnap.exe)과 같은 폴더, 그다음 지금 폴더에 있는 같은 이름의 파일
-3. 같은 폴더의 drivers/<브라우저>/<큰 버전>/ 가운데 설치된 브라우저 큰 버전의 것(Windows 꾸러미에 여러 버전이 들어 있음).
-   브라우저 버전은 레지스트리, 없으면 설치 폴더 이름으로 읽는다. drivers 폴더는 있는데 맞는 버전이 없으면 오류로 알린다.
+3. drivers/<브라우저>/<큰 버전>/ 가운데 설치된 브라우저 큰 버전의 것. 같은 폴더·지금 폴더의 drivers, 그다음
+   timesnap.exe 안에 넣은 drivers(빌드 때 --add-data로 넣은 엣지 드라이버) 순서.
+   브라우저 버전은 레지스트리, 없으면 설치 폴더 이름으로 읽는다. drivers는 있는데 맞는 버전이 없으면 오류로 알린다.
 4. 없으면 셀레늄 매니저가 인터넷에서 받는다(폐쇄망에서는 안 되므로 1~3으로 둔다).
 
 로그인 유지(profile): 브라우저 프로필 폴더를 정해 두면 로그인(SSO·MFA) 상태가 녹화와 실행 사이에 남는다.
@@ -79,19 +80,25 @@ def find_driver(browser: str, given: str | None = None) -> str | None:
             candidate = folder / name
             if candidate.is_file():
                 return str(candidate)
-    for folder in _folders():
+    bundled = getattr(sys, "_MEIPASS", None)
+    roots = [(folder, str(folder / "drivers" / browser)) for folder in _folders()]
+    if bundled:
+        roots.append((Path(bundled), f"timesnap.exe 안 drivers\\{browser}"))
+    version, tried = browser_version(browser), []
+    for folder, label in roots:
         base = folder / "drivers" / browser
         if not base.is_dir():
             continue
         majors = sorted((p.name for p in base.iterdir() if p.is_dir() and p.name.isdigit()), key=int)
-        version = browser_version(browser)
         major = version.split(".")[0] if version else (majors[-1] if majors else "")
         for name in DRIVER_FILES[browser]:
             candidate = base / major / name
             if major and candidate.is_file():
                 return str(candidate)
+        tried.append(f"{label}(큰 버전 {', '.join(majors) or '없음'})")
+    if tried:
         installed = f"설치된 {BROWSER_NAMES[browser]} {version}" if version else f"{BROWSER_NAMES[browser]} 버전을 못 읽음"
-        raise FileNotFoundError(f"{installed}. 맞는 드라이버가 {base}에 없음(들어 있는 큰 버전: {', '.join(majors) or '없음'}). "
+        raise FileNotFoundError(f"{installed}. 맞는 드라이버가 없음: {', '.join(tried)}. "
                                 f"그 큰 버전의 {DRIVER_FILES[browser][0]}를 timesnap.exe 옆에 두거나 '드라이버'(--driver)로 정하세요")
     return None
 
