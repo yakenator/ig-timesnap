@@ -1,4 +1,4 @@
-# 수정일시: 2026-12-10 10:39
+# 수정일시: 2026-12-10 10:52
 """화면: 녹화·편집·실행(tkinter).
 
 - 모드: 켜면 최소 기능(시나리오 열기·테이블 목록·시작·진행 기록만). '최대 기능' 단추로 아래 전부가 보이고 '최소 기능'으로
@@ -1080,6 +1080,22 @@ def main(path: str | None = None) -> int:
         except Exception:
             pass
     root = tk.Tk()
+    _set_icon(root)
     App(root, path)
     root.mainloop()
     return 0
+
+
+def _set_icon(root: tk.Tk) -> None:
+    """창 아이콘: 실행 파일 안 icon/(빌드 때 --add-data로 넣음), 소스로 돌 때는 저장소 dist/icon/(git 제외). 없으면 기본."""
+    bundled = getattr(sys, "_MEIPASS", None)
+    folder = Path(bundled) / "icon" if bundled else Path(__file__).resolve().parents[2] / "dist" / "icon"
+    ico, png = folder / "timesnap.ico", folder / "timesnap.png"
+    try:
+        if sys.platform == "win32" and ico.is_file():
+            root.iconbitmap(default=str(ico))
+        elif png.is_file():
+            root.icon_image = tk.PhotoImage(file=str(png))     # 참조를 남겨 둬야 그림이 지워지지 않음
+            root.iconphoto(True, root.icon_image)
+    except tk.TclError:
+        pass
