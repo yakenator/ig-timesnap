@@ -1,7 +1,7 @@
-# 수정일시: 2026-12-08 10:46
+# 수정일시: 2026-12-10 10:11
 [project]
 name = "ig-timesnap"
-version = "0.1.0"
+version = "0.2.0"
 description = "웹 화면 절차를 녹화·편집·실행하며 부분 캡처를 엑셀에 붙여 저장(셀레늄, 테이블 반복 증적)"
 requires-python = ">=3.10"
 dependencies = [
